@@ -1960,7 +1960,7 @@ def _do_promo_publish(cfg, cb, code, channel_idx):
     # Ответ
     if ok == len(targets):
         tg_request(token, 'answerCallbackQuery', {'callback_query_id': cb_id, 'text': f'✅ Опубликовано в {ok} канал(ов)'})
-        result_text = f'✅ <b>ОПУБЛИКОВАНО</b>{NL2}📢 Каналов: <b>{ok}</b>'.replace('{NL2}', chr(10))
+        result_text = f'✅ ОПУБЛИКОВАНО{chr(10)}📢 Каналов: {ok}'
         tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': result_text, 'parse_mode': 'HTML'})
     else:
         tg_request(token, 'answerCallbackQuery', {'callback_query_id': cb_id, 'text': f'⚠️ Опубликовано {ok}/{len(targets)}'})
@@ -2042,7 +2042,7 @@ def show_promo_list(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 EDIT_FILES = {
@@ -2090,7 +2090,7 @@ def show_edit_texts_menu(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def show_edit_text_file(cfg, chat_id, user_id, key, msg_id=None):
@@ -2134,7 +2134,7 @@ def show_edit_text_file(cfg, chat_id, user_id, key, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 # ──────────────────────────────────────────────────────────────
@@ -2192,7 +2192,7 @@ def show_wd_stats(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 def _wd_prof_path(idx):
     return [
@@ -2201,20 +2201,20 @@ def _wd_prof_path(idx):
         '/etc/UDPCustom/whitedns_settings_adsl.txt'
     ][idx]
 
-def _wd_read_profile(idx):
+def _wd_read_profile(idx=None):
+    path = '/etc/UDPCustom/whitedns_settings.txt'
     try:
-        with open(_wd_prof_path(idx)) as f:
+        with open(path) as f:
             return f.read().rstrip(chr(10))
     except:
         return ''
 
 def _wd_save_profile(idx, txt):
     import os as _os
-    path = _wd_prof_path(idx)
+    path = '/etc/UDPCustom/whitedns_settings.txt'
     with open(path, 'w') as f:
         f.write(txt + chr(10))
-    try:
-        _os.chmod(path, 0o600)
+    try: _os.chmod(path, 0o600)
     except: pass
 
 def show_wd_profile_edit(cfg, chat_id, user_id, idx, msg_id=None):
@@ -2250,7 +2250,7 @@ def show_wd_profile_edit(cfg, chat_id, user_id, idx, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 def show_wd_profiles(cfg, chat_id, user_id, msg_id=None):
     """Меню профилей WhiteDNS (3G/WiFi/ADSL)."""
@@ -2285,18 +2285,12 @@ def show_wd_profiles(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
-def _wd_read_resolvers(idx):
-    """Читает резолверы для сервера idx (0=de, 1=fi, 2=se)."""
-    paths = [
-        '/etc/UDPCustom/whitedns_resolvers_de.txt',
-        '/etc/UDPCustom/whitedns_resolvers_fi.txt',
-        '/etc/UDPCustom/whitedns_resolvers_se.txt',
-        '/etc/UDPCustom/whitedns_resolvers_nl.txt'
-    ]
+def _wd_read_resolvers(idx=None):
+    path = '/etc/UDPCustom/whitedns_resolvers.txt'
     try:
-        with open(paths[idx]) as f:
+        with open(path) as f:
             return [l.strip() for l in f if l.strip()]
     except:
         return []
@@ -2310,32 +2304,30 @@ def _wd_res_path(idx):
     ][idx]
 
 def show_wd_resolvers(cfg, chat_id, user_id, msg_id=None):
-    """Резолверы WhiteDNS — по 3 серверам."""
     token = cfg['BOT_TOKEN']
+    resolvers = _wd_read_resolvers()
+    count = len(resolvers)
+    preview = chr(10).join(resolvers[:5]) + (chr(10) + '...' if count > 5 else '')
+    if not preview: preview = '❌ Список пуст'
+    
     NL = chr(10)
-    names = ['🇩🇪 Германия', '🇫🇮 Финляндия', '🇫🇷 Франция', '🇳🇱 Нидерланды']
-    txt = ['🔢 <b>РЕЗОЛВЕРЫ WHITEDNS</b>', '━━━━━━━━━━━━━━━━━━━━', '']
-    for i, name in enumerate(names):
-        c = len(_wd_read_resolvers(i))
-        if c:
-            txt.append(name + ' — <b>' + str(c) + '</b> IP ✅')
-        else:
-            txt.append(name + ' — ❌ пусто')
-    txt.append('')
-    txt.append('━━━━━━━━━━━━━━━━━━━━')
-    txt.append('Нажми на сервер, чтобы отредактировать список.')
-    text = NL.join(txt)
+    text = NL.join([
+        '🌐 <b>ОБЩИЕ РЕЗОЛВЕРЫ</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        f'📊 Всего IP: <b>{count}</b>',
+        '',
+        '<pre>' + preview + '</pre>',
+        '',
+        '<i>Этот список применяется ко всем серверам.</i>'
+    ])
     kb = {'inline_keyboard': [
-        [{'text': '🇩🇪 Германия', 'callback_data': 'wd_res_edit_0'},
-         {'text': '🇫🇮 Финляндия', 'callback_data': 'wd_res_edit_1'}],
-        [{'text': '🇫🇷 Франция', 'callback_data': 'wd_res_edit_2'},
-         {'text': '🇳🇱 Нидерланды', 'callback_data': 'wd_res_edit_3'}],
+        [{'text': '✏️ Редактировать', 'callback_data': 'wd_res_edit_all'}],
         [{'text': '⬅️ Назад', 'callback_data': 'adm_whitedns'}]
     ]}
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 def show_wd_resolver_edit(cfg, chat_id, user_id, idx, msg_id=None):
     """Экран редактирования резолверов одного сервера."""
@@ -2369,7 +2361,7 @@ def show_wd_resolver_edit(cfg, chat_id, user_id, idx, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 def _wd_read_servers():
     import sqlite3
@@ -2526,7 +2518,7 @@ def show_manage_domains(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def show_domain_edit(cfg, chat_id, user_id, node_id, msg_id=None):
@@ -2559,7 +2551,7 @@ def show_domain_edit(cfg, chat_id, user_id, node_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def handle_services(cfg, chat_id, user_id, msg_id=None):
@@ -2705,7 +2697,7 @@ def handle_channels(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def show_delete_channels(cfg, chat_id, user_id, msg_id=None):
@@ -2745,7 +2737,7 @@ def show_delete_channels(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def do_delete_channel(cfg, cb, idx):
@@ -3195,7 +3187,8 @@ def show_admin_panel(cfg, chat_id, user_id, msg_id=None):
          {'text': '📝 Тексты', 'callback_data': 'adm_edit_texts'}],
         [{'text': '⚙️ SSH WS', 'callback_data': 'manage_services'},
          {'text': '⚙️ UDP Custom', 'callback_data': 'adm_udp_soon'},
-         {'text': '⚙️ WhiteDNS', 'callback_data': 'adm_whitedns'}]
+         {'text': '⚙️ WhiteDNS', 'callback_data': 'adm_whitedns'}],
+        [{'text': '🕷 Парсер ключей', 'callback_data': 'adm_parser'}]
     ]}
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': keyboard})
@@ -3207,14 +3200,41 @@ def show_admin_panel(cfg, chat_id, user_id, msg_id=None):
 
 
 
+def show_wd_settings(cfg, chat_id, user_id, msg_id=None):
+    token = cfg['BOT_TOKEN']
+    settings_text = _wd_read_profile()
+    lines = settings_text.split(chr(10)) if settings_text else []
+    count = len(lines)
+    preview = chr(10).join(lines[:5]) + (chr(10) + '...' if count > 5 else '')
+    if not preview: preview = '❌ Файл пуст'
+    
+    NL = chr(10)
+    text = NL.join([
+        '⚙️ <b>ОБЩИЕ НАСТРОЙКИ</b>',
+        '━━━━━━━━━━━━━━━━━━━━',
+        f'📊 Всего строк: <b>{count}</b>',
+        '',
+        '<pre>' + preview + '</pre>',
+        '',
+        '<i>Эти настройки применяются ко всем серверам.</i>'
+    ])
+    kb = {'inline_keyboard': [
+        [{'text': '✏️ Редактировать', 'callback_data': 'wd_prof_edit_all'}],
+        [{'text': '⬅️ Назад', 'callback_data': 'adm_whitedns'}]
+    ]}
+    if msg_id:
+        tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+    else:
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
+
 def show_adm_whitedns(cfg, chat_id, user_id, msg_id=None):
     token = cfg['BOT_TOKEN']
     NL = chr(10)
     issued = _wd_count_lines(WD_LOG)
     servers = _wd_read_servers()
     
-    res_count = len(_wd_read_resolvers(0))
-    set_count = _wd_count_lines('/etc/UDPCustom/whitedns_settings.txt')
+    res_count = len(_wd_read_resolvers())
+    set_count = len(_wd_read_profile().split(chr(10))) if _wd_read_profile() else 0
 
     lines = [
         '📡 <b>WHITEDNS УПРАВЛЕНИЕ</b>',
@@ -3244,7 +3264,7 @@ def show_adm_whitedns(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 def show_wd_manage_servers(cfg, chat_id, user_id, msg_id=None):
@@ -3271,7 +3291,7 @@ def show_wd_manage_servers(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -3345,7 +3365,7 @@ def show_proxies_edit(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -3418,7 +3438,7 @@ def show_users_vip(cfg, chat_id, user_id, page=1, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -3492,7 +3512,7 @@ def show_users_tg(cfg, chat_id, user_id, page=1, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -3641,7 +3661,7 @@ def handle_stats(cfg, chat_id, user_id, mode='main', msg_id=None):
                     _sp = subprocess.run(
                         ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=4', '-o', 'StrictHostKeyChecking=no',
                          '-p', str(_nr.get('ssh_port') or 22), f"root@{_nr.get('ip')}",
-                         "iptables -L VPN_TRAFFIC -v -x -n 2>/dev/null | awk '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+$/ {s+=$2} END {print s+0}'"],
+                         "cat /sys/class/net/[!l]*/statistics/tx_bytes 2>/dev/null | awk '{s+=$1} END {print s+0}'"],
                         capture_output=True, text=True, timeout=8
                     )
                     _tbytes = int(_sp.stdout.strip() or 0)
@@ -3657,7 +3677,7 @@ def handle_stats(cfg, chat_id, user_id, mode='main', msg_id=None):
             else:
                 _ts = f"{_tbytes} B"
             _srv_lines.append(f"   {_ic} {_name} · <b>{_ts}</b>")
-        _srv_lines.append(f"   📡 SSH WS онлайн: <b>{_ws_online}</b>")
+        # _srv_lines.append(f"   📡 SSH WS онлайн: <b>{_ws_online}</b>")
         _srv_lines.append("")
 
         lines_txt = [
@@ -3718,7 +3738,7 @@ def handle_stats(cfg, chat_id, user_id, mode='main', msg_id=None):
             'reply_markup': kb
         })
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -3917,7 +3937,7 @@ def handle_payload(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4021,6 +4041,8 @@ def handle_delproxy(cfg, chat_id, user_id, args):
         with open(PROXIES_FILE, 'w') as f:
             f.write("\n".join(ips) + "\n" if ips else "")
             _sync_proxies_to_db()
+            import subprocess
+            subprocess.Popen(['/usr/bin/python3', '/usr/local/bin/bot_modules/gdrive_update_all.py'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         send_message(token, chat_id, f"✅ Удалён: <code>{removed}</code>\nОсталось: <b>{len(ips)}</b>", parse_mode='HTML')
     except Exception as e:
         send_message(token, chat_id, f"❌ Ошибка: {e}")
@@ -4086,7 +4108,7 @@ def show_wd_server_edit(cfg, chat_id, user_id, idx, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4315,7 +4337,7 @@ def show_admin_client_profile(cfg, chat_id, user_id, tg_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4403,13 +4425,13 @@ def show_users_menu(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
 
 def _sync_proxies_to_db():
-    """Синхронизирует первый прокси из файла в БД (TLS_PROXY и WS_PROXY)"""
+    """Синхронизирует ВСЕ прокси из файла в БД (TLS_PROXY и WS_PROXY)"""
     import sqlite3
     try:
         if not os.path.exists(PROXIES_FILE):
@@ -4418,15 +4440,19 @@ def _sync_proxies_to_db():
             ips = [l.strip() for l in f if l.strip() and not l.startswith('#')]
         if not ips:
             return
-        first_ip = ips[0].split(':')[0]
+
+        # Форматируем списки с портами (каждый с новой строки)
+        tls_list = "\n".join([f"{ip.split(':')[0]}:443" for ip in ips])
+        ws_list = "\n".join([f"{ip.split(':')[0]}:80" for ip in ips])
+
         db_path = '/etc/UDPCustom/vpn.db'
         conn = sqlite3.connect(db_path)
         cursor = conn.cursor()
-        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", ('TLS_PROXY', f'{first_ip}:443'))
-        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", ('WS_PROXY', f'{first_ip}:80'))
+        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", ('TLS_PROXY', tls_list))
+        cursor.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", ('WS_PROXY', ws_list))
         conn.commit()
         conn.close()
-        log.info(f"Synced proxy to DB: {first_ip}")
+        log.info(f"Synced {len(ips)} proxies to DB")
     except Exception as e:
         log.error(f"Failed to sync proxies to DB: {e}")
 
@@ -4496,7 +4522,7 @@ def show_users_test(cfg, chat_id, user_id, page=1, msg_id=None, show_all=False):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4572,7 +4598,7 @@ def show_adm_users_clients(cfg, chat_id, user_id, page=1, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4625,7 +4651,7 @@ def handle_proxies(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4948,7 +4974,7 @@ def show_wd_servers(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4970,7 +4996,7 @@ def show_payload_edit(cfg, chat_id, user_id, msg_id=None):
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
-        smart_send(token, chat_id, text, reply_markup=kb, parse_mode='HTML')
+        tg_request(token, 'sendMessage', {'chat_id': chat_id, 'text': text, 'reply_markup': kb, 'parse_mode': 'HTML'})
 
 
 
@@ -4999,7 +5025,7 @@ def main():
     while True:
         try:
             updates = tg_request(cfg['BOT_TOKEN'], 'getUpdates', {'offset': offset, 'timeout': 30, 'allowed_updates': ['message', 'callback_query', 'channel_post']})
-            if not updates or not updates.get('ok'): time.sleep(3); continue
+            if not updates or not updates.get('ok'): __import__('time').sleep(3); continue
             for upd in updates.get('result', []):
                 offset = upd['update_id'] + 1
                 
@@ -5254,6 +5280,59 @@ def main():
                             import subprocess
                             subprocess.run(['sed', '-i', f's/^EMOJI=.*/EMOJI={emj}/', '/etc/UDPCustom/reactions.conf'])
                             handle_reactions_menu(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'adm_parser':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        NL = chr(10)
+                        text = NL.join([
+                            "🕷 <b>УПРАВЛЕНИЕ ПАРСЕРОМ</b>",
+                            "━━━━━━━━━━━━━━━━━━━━",
+                            "",
+                            "Здесь ты можешь запустить сбор ключей",
+                            "или добавить новый канал-донор.",
+                        ])
+                        kb = {'inline_keyboard': [
+                            [{'text': '🚀 Запустить парсер сейчас', 'callback_data': 'adm_run_parser'}],
+                            [{'text': '📢 Добавить канал', 'callback_data': 'adm_add_channel'}],
+                            [{'text': '📋 Список каналов', 'callback_data': 'adm_list_channels'}],
+                            [{'text': '⬅️ Назад', 'callback_data': 'adm_main'}]
+                        ]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
+                    elif cb_data == 'adm_run_parser':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'Запускаю парсер...'})
+                        import subprocess
+                        subprocess.Popen(["/usr/bin/python3", "-u", "/root/process_keys.py"], cwd="/root", stdin=subprocess.DEVNULL, stdout=open("/var/log/vpn-parser.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], "🚀 <b>Парсер запущен в фоновом режиме!</b>\nКлючи придут тебе в личку в течение пары минут.")
+                        continue
+
+                    elif cb_data == 'adm_list_channels':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        channels_file = "/etc/UDPCustom/donor_channels.txt"
+                        channels = []
+                        if os.path.exists(channels_file):
+                            with open(channels_file, 'r') as f:
+                                channels = [line.strip() for line in f if line.strip()]
+                        
+                        text = "📋 <b>Список каналов-доноров:</b>\n\n"
+                        if not channels:
+                            text += "Список пуст."
+                        else:
+                            for ch in channels:
+                                text += f"• <code>{ch}</code>\n"
+                                
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
+                    elif cb_data == 'adm_add_channel':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        from bot_modules import db as _db
+                        _db.set_pending(cb_user_id, 'add_channel_parser')
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_parser'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': 'Отправь мне ссылку на канал (например, <code>@channel_name</code> или <code>https://t.me/+invite</code>):', 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
                     elif cb_data == 'admin_stats':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         handle_stats(cfg, cb['message']['chat']['id'], cb_user_id, 'main', cb['message']['message_id'])
@@ -5476,6 +5555,29 @@ def main():
                     elif cb_data == 'wd_resolvers':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         show_wd_resolvers(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'wd_settings':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        show_wd_settings(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'wd_res_edit_all':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        try: _db.set_pending(cb_user_id, 'wd_res_edit:0')
+                        except: pass
+                        tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
+                            'chat_id': cb['message']['chat']['id'], 
+                            'text': '🌐 <b>ОТПРАВЬ НОВЫЙ СПИСОК IP</b>\n(каждый с новой строки. Старый список будет автоматически заменен)', 
+                            'parse_mode': 'HTML', 
+                            'reply_markup': {'force_reply': True, 'selective': True}
+                        })
+                    elif cb_data == 'wd_prof_edit_all':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        try: _db.set_pending(cb_user_id, 'wd_prof_edit:0')
+                        except: pass
+                        tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
+                            'chat_id': cb['message']['chat']['id'], 
+                            'text': '⚙️ <b>ОТПРАВЬ НОВЫЙ ТЕКСТ НАСТРОЕК</b>\n(Старые настройки будут автоматически заменены)', 
+                            'parse_mode': 'HTML', 
+                            'reply_markup': {'force_reply': True, 'selective': True}
+                        })
                     elif cb_data == 'wd_profiles':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         show_wd_profiles(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
@@ -5517,7 +5619,7 @@ def main():
                             _idx = 0
                         try:
                             from bot_modules import db as _wddb
-                            _wddb.set_pending(cb_user_id, 'wd_srv_edit:' + str(_idx))
+                            _db.set_pending(cb_user_id, 'wd_srv_edit:' + str(_idx))
                         except: pass
                         show_wd_server_edit(cfg, cb['message']['chat']['id'], cb_user_id, _idx, cb['message']['message_id'])
                     elif cb_data.startswith('wd_srv_clear_'):
@@ -5538,7 +5640,7 @@ def main():
                             _idx = 0
                         try:
                             from bot_modules import db as _wddb
-                            _wddb.set_pending(cb_user_id, 'wd_res_edit:' + str(_idx))
+                            _db.set_pending(cb_user_id, 'wd_res_edit:' + str(_idx))
                         except: pass
                         show_wd_resolver_edit(cfg, cb['message']['chat']['id'], cb_user_id, _idx, cb['message']['message_id'])
                     elif cb_data.startswith('wd_res_clear_'):
@@ -5557,7 +5659,7 @@ def main():
                         _pidx = {'wd_prof_3g': 0, 'wd_prof_wifi': 1, 'wd_prof_adsl': 2}[cb_data]
                         try:
                             from bot_modules import db as _wddb
-                            _wddb.set_pending(cb_user_id, 'wd_prof_edit:' + str(_pidx))
+                            _db.set_pending(cb_user_id, 'wd_prof_edit:' + str(_pidx))
                         except: pass
                         show_wd_profile_edit(cfg, cb['message']['chat']['id'], cb_user_id, _pidx, cb['message']['message_id'])
                     elif cb_data.startswith('wd_prof_clear_'):
@@ -6310,7 +6412,7 @@ def main():
                         _lines = []
                         for _ln in _txt.splitlines():
                             _ip = _ln.strip().split()[0] if _ln.strip() else ''
-                            if _ip and _ip.count('.') == 3 and _ip.replace('.', '').isdigit():
+                            if _ip and '.' in _ip and all(c.isalnum() or c in '.-:' for c in _ip):
                                 _lines.append(_ip)
                         _lines = sorted(set(_lines))
                         try:
@@ -6390,29 +6492,36 @@ def main():
                     except:
                         _idx = 0
                     _txt = text.strip()
-                    _path = _wd_res_path(_idx)
-                    if _txt == '-':
-                        open(_path, 'w').close()
-                    else:
-                        with open(_path, 'w') as _wf:
-                            _wf.write(_txt + chr(10))
+                    path = '/etc/UDPCustom/whitedns_resolvers.txt'
+                    with open(path, 'w') as f:
+                        f.write(_txt + chr(10) if _txt else '')
                     try:
                         import os as _os
-                        _os.chmod(_path, 0o600)
+                        _os.chmod(path, 0o600)
                     except: pass
-                    _cnt = len([l for l in _txt.split(chr(10)) if l.strip()]) if _txt != '-' else 0
-                    NLx = chr(10)
-                    _ok_msg = NLx.join([
-                        '✅ <b>Сохранено</b>',
-                        '━━━━━━━━━━━━━━━━━━━━',
-                        'IP в файле: <b>' + str(_cnt) + '</b>',
-                    ])
-                    _kb = {'inline_keyboard': [
-                        [{'text': '⬅️ К резолверам', 'callback_data': 'wd_resolvers'}]
-                    ]}
-                    tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
-                        'chat_id': user_id, 'text': _ok_msg, 'parse_mode': 'HTML', 'reply_markup': _kb
-                    })
+                    # Удаляем сообщение пользователя (с гигантским списком)
+                    try: 
+                        tg_request(cfg['BOT_TOKEN'], 'deleteMessage', {'chat_id': chat_id, 'message_id': msg['message_id']})
+                    except Exception as e: 
+                        print(f"Delete user msg error: {e}")
+                        
+                    # Удаляем старое превью, чтобы не засорять чат (если есть msg_id)
+                    try:
+                        import os as _os
+                        _smart = f"/tmp/smart_{chat_id}"
+                        if _os.path.exists(_smart):
+                            _old_id = int(open(_smart).read().strip())
+                            tg_request(cfg['BOT_TOKEN'], 'deleteMessage', {'chat_id': chat_id, 'message_id': _old_id})
+                            _os.remove(_smart)
+                    except: pass
+                    
+                    show_wd_resolvers(cfg, chat_id, user_id)
+                    try:
+                        from bot_modules.cabinet import get_main_reply_kb
+                        _rkb = get_main_reply_kb(is_admin(cfg, user_id))
+                        tg_request(cfg['BOT_TOKEN'], 'sendMessage', {'chat_id': chat_id, 'text': '👇 <b>Управление:</b>', 'reply_markup': _rkb, 'parse_mode': 'HTML'})
+                    except Exception as e:
+                        print(f"Error restoring kb: {e}")
                     continue
                 if pending and pending.startswith('wd_prof_edit:') and text and not text.startswith('/'):
                     _db.clear_pending(user_id)
@@ -6425,19 +6534,29 @@ def main():
                         _wd_save_profile(_pidx, '')
                     else:
                         _wd_save_profile(_pidx, _txt)
-                    _cnt = 0 if _txt == '-' else len([l for l in _txt.split(chr(10)) if l.strip()])
-                    NLx = chr(10)
-                    _ok_msg = NLx.join([
-                        '✅ <b>Профиль сохранён</b>',
-                        '━━━━━━━━━━━━━━━━━━━━',
-                        'Строк: <b>' + str(_cnt) + '</b>',
-                    ])
-                    _kb = {'inline_keyboard': [
-                        [{'text': '⬅️ К профилям', 'callback_data': 'wd_profiles'}]
-                    ]}
-                    tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
-                        'chat_id': user_id, 'text': _ok_msg, 'parse_mode': 'HTML', 'reply_markup': _kb
-                    })
+                    # Удаляем сообщение пользователя (с текстом настроек)
+                    try: 
+                        tg_request(cfg['BOT_TOKEN'], 'deleteMessage', {'chat_id': chat_id, 'message_id': msg['message_id']})
+                    except Exception as e: 
+                        print(f"Delete user msg error: {e}")
+                        
+                    # Удаляем старое превью
+                    try:
+                        import os as _os
+                        _smart = f"/tmp/smart_{chat_id}"
+                        if _os.path.exists(_smart):
+                            _old_id = int(open(_smart).read().strip())
+                            tg_request(cfg['BOT_TOKEN'], 'deleteMessage', {'chat_id': chat_id, 'message_id': _old_id})
+                            _os.remove(_smart)
+                    except: pass
+                    
+                    show_wd_settings(cfg, chat_id, user_id)
+                    try:
+                        from bot_modules.cabinet import get_main_reply_kb
+                        _rkb = get_main_reply_kb(is_admin(cfg, user_id))
+                        tg_request(cfg['BOT_TOKEN'], 'sendMessage', {'chat_id': chat_id, 'text': '👇 <b>Управление:</b>', 'reply_markup': _rkb, 'parse_mode': 'HTML'})
+                    except Exception as e:
+                        print(f"Error restoring kb: {e}")
                     continue
                 if pending and pending.startswith('adm_topup:'):
                     try:
@@ -6521,6 +6640,11 @@ def main():
                         continue
                     handle_test(cfg, chat_id, user_id, first_name, hwid=_in)
                     continue
+                if pending and pending.startswith('cab_key_hwid:') and text and not text.startswith('/'):
+                    _menu_btns = {'🏠 Начать', '👤 Профиль', '🛟 Помощь', '🔑 Мои ключи', 'Начать', 'Профиль', 'Помощь', 'Мои ключи'}
+                    if text.strip() in _menu_btns:
+                        _db.clear_pending(user_id)
+                        pending = None
                 if pending and pending.startswith('cab_key_hwid:') and text and not text.startswith('/'):
                     _db.clear_pending(user_id)
                     _key_name = pending.split(':', 1)[1]
@@ -6761,6 +6885,14 @@ def main():
                     })
                     continue
 
+                if pending == 'add_channel_parser' and text and not text.startswith('/'):
+                    _db.clear_pending(user_id)
+                    channels_file = "/etc/UDPCustom/donor_channels.txt"
+                    with open(channels_file, 'a') as f:
+                        f.write(text.strip() + "\n")
+                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ Канал <code>{text.strip()}</code> успешно добавлен в список!")
+                    continue
+
                 if pending and pending.startswith('crypto_amount:') and text and not text.startswith('/'):
                     _cur = pending.split(':', 1)[1]
                     _mins = {'USDT_BSC': 1.0, 'USDT_TRX': 5.0, 'TON': 3.5}
@@ -6779,16 +6911,15 @@ def main():
                         send_message(cfg['BOT_TOKEN'], chat_id, '❌ Максимум 10000 USD')
                         continue
                     _db.clear_pending(user_id)
-                    from bot_modules import plisio as _pl
+                    from bot_modules import cryptocloud_pay as _pl
                     from bot_modules import db as _dbb
-                    import time
-                    _order = 'crypto_' + str(user_id) + '_' + str(int(time.time()))
-                    _inv = _pl.create_invoice(_amt, _order, _cur, description='VPN topup ' + _order)
-                    if not _inv:
-                        send_message(cfg['BOT_TOKEN'], chat_id, '❌ Ошибка создания счёта. Попробуй позже.')
+                    import time as _time
+                    _order = 'trybit_' + str(user_id) + '_' + str(int(_time.time()))
+                    _url = _pl.create_cryptocloud_invoice(_amt, _order)
+                    if not _url:
+                        send_message(cfg['BOT_TOKEN'], chat_id, '❌  Ошибка создания счёта. Попробуй позже.')
                         continue
-                    _txn = _inv.get('txn_id')
-                    _url = _inv.get('invoice_url')
+                    _txn = _order
                     _dbb.add_payment(user_id, _amt, method='crypto', status='pending', external_id=_txn, meta={'order': _order, 'currency': _cur, 'url': _url})
                     NLc = chr(10)
                     _cm = NLc.join([
@@ -6796,12 +6927,14 @@ def main():
                         '━━━━━━━━━━━━━━━━━━━━',
                         '',
                         '💵 Сумма: <b>' + ('%.2f' % _amt) + ' USD</b>',
+                        '🎁 Бонус x2: <b>+ ' + ('%.2f' % _amt) + ' USD</b>',
+                        '💰 К зачислению: <b>' + ('%.2f' % (_amt * 2)) + ' USD</b>',
                         '💎 Сеть: <b>' + _cur_name + '</b>',
                         '🆔 Заказ: <code>' + _order + '</code>',
                         '',
                         '━━━━━━━━━━━━━━━━━━━━',
                         'Нажми кнопку ниже — откроется',
-                        'страница оплаты Plisio.',
+                        'страница оплаты Trybit.',
                         '',
                         '<i>Баланс зачислится автоматически.</i>',
                     ])
@@ -6973,6 +7106,25 @@ def main():
                                 send_message(cfg['BOT_TOKEN'], chat_id, '❌ Ошибка сохранения: ' + str(_e))
                     continue
                 if text.startswith('/start'):
+                    # --- DEEP LINK: PROMO CODE ---
+                    if 'promo' in text:
+                        try:
+                            from bot_modules import db as _db
+                            _db.upsert_user(user_id, first_name, msg['from'].get('username', ''))
+                            _db.set_pending(user_id, 'promo_input')
+                            NL_promo = chr(10)
+                            promo_text = NL_promo.join([
+                                "✏️ <b>ВВОД ПРОМОКОДА</b>",
+                                "━━━━━━━━━━━━━━━━━━━━",
+                                "",
+                                "Отправь промокод в чат.",
+                                "Например: <code>WELCOME10</code>"
+                            ])
+                            send_message(cfg['BOT_TOKEN'], chat_id, promo_text, parse_mode='HTML')
+                        except Exception as e:
+                            log.error(f"Promo deep link error: {e}")
+                        continue
+                    # -----------------------------
                     # Обработка реферальной ссылки
                     import re as _re
                     ref_match = _re.search(r'ref_([a-zA-Z0-9]+)', text)

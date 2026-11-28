@@ -1,0 +1,239 @@
+import os
+import re
+import json
+import base64
+import asyncio
+import requests
+import shutil
+from telethon.sync import TelegramClient
+from telethon.tl.functions.channels import JoinChannelRequest
+
+# --- ЧТЕНИЕ КОНФИГА ---
+API_ID = None
+API_HASH = None
+CONF_FILE = "/etc/UDPCustom/parser.conf"
+
+if os.path.exists(CONF_FILE):
+    with open(CONF_FILE, 'r') as f:
+        for line in f:
+            if line.startswith('API_ID='): API_ID = int(line.split('=', 1)[1].strip())
+            if line.startswith('API_HASH='): API_HASH = line.split('=', 1)[1].strip().strip('"').strip("'")
+
+if not API_ID or not API_HASH or API_HASH == 'ВСТАВЬ_СЮДА_СВОЙ_API_HASH':
+    print("❌ ОШИБКА: В файле /etc/UDPCustom/parser.conf не указаны реальные API_ID или API_HASH!")
+    exit(1)
+
+CHANNELS_FILE = "/etc/UDPCustom/donor_channels.txt"
+CHANNELS = []
+if os.path.exists(CHANNELS_FILE):
+    with open(CHANNELS_FILE, 'r', encoding='utf-8') as f:
+        CHANNELS = [line.strip() for line in f if line.strip()]
+DONOR_DIR = "/root/donor_files"
+SENT_HISTORY_FILE = "/root/sent_accounts.txt"
+
+TARGET_TG = "1738878748"
+BOT_CONF = "/etc/UDPCustom/bot.conf"
+
+PROXY_HOST = "copilot.microsoft.com"
+PROXY_PORT = 80
+PAYLOAD = "CONNECT http://ya.ru HTTP/1.1[crlf]Host: ya.ru[crlf]User-Agent: Mozilla/5.0 [crlf][crlf]GET / HTTP/1.1[crlf]Host: [host][crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+
+def get_bot_token():
+    try:
+        with open(BOT_CONF, 'r') as f:
+            for line in f:
+                if line.startswith('BOT_TOKEN='):
+                    return line.split('=', 1)[1].strip().strip('"').strip("'")
+    except: pass
+    return None
+
+def load_history():
+    if not os.path.exists(SENT_HISTORY_FILE): return set()
+    with open(SENT_HISTORY_FILE, 'r', encoding='utf-8') as f:
+        return set(line.strip() for line in f if line.strip())
+
+def save_history(new_keys):
+    with open(SENT_HISTORY_FILE, 'a', encoding='utf-8') as f:
+        for key in new_keys:
+            f.write(key + '\n')
+
+def make_dark_link(host, port, user, password, channel_name):
+    config = {
+        "type": "SSH",
+        "name": f"🎁 {channel_name} | {host}:{port}",
+        "sshTunnelConfig": {
+            "sshConfig": {"host": host, "port": int(port), "username": user, "password": password},
+            "injectConfig": {
+                "mode": "PROXY", "serverNameIndication": "",
+                "proxyHost": PROXY_HOST, "proxyPort": PROXY_PORT, "payload": PAYLOAD
+            }
+        }
+    }
+    j = json.dumps(config, ensure_ascii=False, separators=(',', ':'))
+    return "darktunnel://" + base64.urlsafe_b64encode(j.encode("utf-8")).decode("ascii").rstrip("=")
+
+def send_message(token, text, parse_mode='HTML'):
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {'chat_id': TARGET_TG, 'text': text}
+    if parse_mode: payload['parse_mode'] = parse_mode
+    try: requests.post(url, data=payload, timeout=15)
+    except: pass
+
+def send_file(token, filepath, caption):
+    url = f"https://api.telegram.org/bot{token}/sendDocument"
+    try:
+        with open(filepath, 'rb') as f:
+            files = {'document': f}
+            data = {'chat_id': TARGET_TG, 'caption': caption, 'parse_mode': 'HTML'}
+            requests.post(url, data=data, files=files, timeout=30)
+    except: pass
+
+async def download_files():
+    if os.path.exists(DONOR_DIR): shutil.rmtree(DONOR_DIR)
+    os.makedirs(DONOR_DIR, exist_ok=True)
+
+    print("⏳ Подключаюсь к Telegram...")
+    async with TelegramClient('session_donor', API_ID, API_HASH) as client:
+        for idx, channel in enumerate(CHANNELS):
+            print(f"📥 Скачиваю из {channel}...")
+            try:
+                if 't.me/+' in channel or 't.me/joinchat' in channel:
+                    try: await client(JoinChannelRequest(channel))
+                    except: pass
+
+                entity = await client.get_entity(channel)
+                async for message in client.iter_messages(entity, limit=100):
+                    # 1. Скачиваем прикреплённые .txt файлы
+                    if message.document and message.file and message.file.name and message.file.name.lower().endswith('.txt'):
+                        path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_{message.file.name}")
+                        await client.download_media(message, file=path)
+                    # 2. Сохраняем текстовые посты с аккаунтами
+                    if message.text and len(message.text.strip()) > 15:
+                        txt_path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_post.txt")
+                        with open(txt_path, 'w', encoding='utf-8') as tf:
+                            tf.write(message.text)
+            except Exception as e:
+                print(f"❌ Ошибка канала {channel}: {e}")
+    print("✅ Скачивание завершено!")
+
+def extract_card_accounts(content):
+    """Извлекает аккаунты из текстовых карточек (Username/Password/Host/IP/Ports)."""
+    found = []
+    user_m = re.search(r'(?:Username|User|Usuario|Nome de usuario|Имя пользователя)\s*:\s*([^\s\n]+)', content, re.IGNORECASE)
+    pass_m = re.search(r'(?:Password|Pass|Contraseña|Contrasinal|Пароль)\s*:\s*([^\s\n]+)', content, re.IGNORECASE)
+    if not (user_m and pass_m):
+        return found
+
+    user = user_m.group(1).strip()
+    password = pass_m.group(1).strip()
+
+    host_m = re.search(r'(?:^|\n)\s*(?:Host|Servidor|Хост)\s*:\s*([a-zA-Z0-9\.\-]+)', content, re.IGNORECASE)
+    ip_m = re.search(r'(?:IP(?:\s*Address|\s*адрес|-адрес)?|Endereço IP)\s*:\s*(\d{1,3}(?:\.\d{1,3}){3})', content, re.IGNORECASE)
+    host = host_m.group(1).strip() if host_m else (ip_m.group(1).strip() if ip_m else None)
+    if not host:
+        return found
+
+    # Проверяем наличие WS-портов (80 / 8080) для DarkTunnel
+    ws_m = re.search(r'(?:SSH\s*WS|WS\s*Port|Порт\s*SSH\s*WS)\s*:\s*([^\n]+)', content, re.IGNORECASE)
+    ws_ports = re.findall(r'\b(80|8080)\b', ws_m.group(1)) if ws_m else []
+    if ws_ports:
+        found.append((host, ws_ports[0], user, password))
+    else:
+        found.append((host, "80", user, password))
+
+    # Проверяем наличие OpenSSH / UDP портов (22 / 2222) для UDP Custom
+    ssh_m = re.search(r'(?:OpenSSH|SSH\s*Port|Порт\s*OpenSSH)\s*:\s*([^\n]+)', content, re.IGNORECASE)
+    ssh_ports = re.findall(r'\b(22|2222)\b', ssh_m.group(1)) if ssh_m else []
+    if ssh_ports:
+        found.append((host, ssh_ports[0], user, password))
+
+    return found
+
+def parse_and_send():
+    print("🔍 Ищу новые SSH-аккаунты...")
+    old_accounts = load_history()
+    accounts = set()
+
+    re_sshfield = re.compile(r'"sshField"\s*:\s*"([^@]+)@([^:]+):([^"]+)"')
+    re_general = re.compile(r'([a-zA-Z0-9\.\-]+):(\d+)@([a-zA-Z0-9_\-]+):([^\s"\n]+)')
+    re_host = re.compile(r'"EncryptedHost"\s*:\s*"([^"]+)"')
+    re_port = re.compile(r'"EncryptedPort"\s*:\s*"([^"]+)"')
+    re_user = re.compile(r'"EncryptedUsername"\s*:\s*"([^"]+)"')
+    re_pass = re.compile(r'"EncryptedPassword"\s*:\s*"([^"]+)"')
+
+    for root, dirs, files in os.walk(DONOR_DIR):
+        for file in files:
+            if file.endswith('.txt'):
+                path = os.path.join(root, file)
+                try:
+                    with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+                        content = f.read()
+
+                        for m in re_sshfield.finditer(content):
+                            hp = m.group(1).split(':')
+                            acc = (hp[0], hp[1] if len(hp)>1 else "22", m.group(2), m.group(3))
+                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+
+                        h_match = re_host.search(content)
+                        p_match = re_port.search(content)
+                        u_match = re_user.search(content)
+                        pw_match = re_pass.search(content)
+                        if h_match and p_match and u_match and pw_match:
+                            acc = (h_match.group(1), p_match.group(1), u_match.group(1), pw_match.group(1))
+                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+
+                        for m in re_general.finditer(content):
+                            acc = (m.group(1), m.group(2), m.group(3), m.group(4))
+                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+
+                        for acc in extract_card_accounts(content):
+                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+                except: pass
+
+    print(f"Найдено НОВЫХ уникальных аккаунтов: {len(accounts)}")
+
+    token = get_bot_token()
+    if not accounts:
+        if token: send_message(token, "🤷‍♂️ Сегодня новых ключей в каналах не найдено.")
+        return
+
+    dark_keys = []
+    udp_keys = []
+    sent_to_history = []
+
+    for host, port, user, password in accounts:
+        if not port.isdigit(): port = "22"
+        acc_str = f"{host}:{port}@{user}:{password}"
+        sent_to_history.append(acc_str)
+
+        if port in ['80', '8080']:
+            dark_keys.append((make_dark_link(host, port, user, password, "AutoDaily"), f"{host}:{port}"))
+        elif port != '443':
+            udp_keys.append(f"{host}:{port}@{user}:{password}")
+
+    if not token: return
+
+    if udp_keys:
+        with open("/root/udp_keys.txt", "w") as f: f.write("\n".join(udp_keys))
+        send_file(token, "/root/udp_keys.txt", f"📁 UDP Custom НОВЫЕ ключи ({len(udp_keys)} шт.)")
+
+    if dark_keys:
+        with open("/root/dark_keys.txt", "w") as f:
+            f.write("\n".join([k[0] for k in dark_keys]))
+        send_file(token, "/root/dark_keys.txt", f"📁 DarkTunnel НОВЫЕ ключи ({len(dark_keys)} шт.)")
+
+        send_message(token, "📋 <b>DarkTunnel (нажми на ключ для копирования):</b>")
+        for i in range(0, len(dark_keys), 3):
+            chunk = dark_keys[i:i+3]
+            text_lines = []
+            for link, title in chunk:
+                text_lines.append(f"📍 <b>{title}</b>\n<code>{link}</code>")
+            send_message(token, "\n\n".join(text_lines))
+
+    if sent_to_history:
+        save_history(sent_to_history)
+        print(f"✅ Отправлено и сохранено в историю: {len(sent_to_history)}")
+
+if __name__ == '__main__':
+    asyncio.run(download_files())
+    parse_and_send()
