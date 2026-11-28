@@ -2,6 +2,7 @@ import os
 import re
 import json
 import base64
+import socket
 import asyncio
 import requests
 import shutil
@@ -37,6 +38,38 @@ BOT_CONF = "/etc/UDPCustom/bot.conf"
 PROXY_HOST = "copilot.microsoft.com"
 PROXY_PORT = 80
 PAYLOAD = "CONNECT http://ya.ru HTTP/1.1[crlf]Host: ya.ru[crlf]User-Agent: Mozilla/5.0 [crlf][crlf]GET / HTTP/1.1[crlf]Host: [host][crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+
+RE_IPV4 = re.compile(r'^\d{1,3}(?:\.\d{1,3}){3}$')
+_DNS_CACHE = {}
+
+def is_ipv4(val):
+    if not val or not RE_IPV4.match(val.strip()):
+        return False
+    parts = val.strip().split('.')
+    return all(0 <= int(p) <= 255 for p in parts)
+
+def is_domain(val):
+    if not val:
+        return False
+    v = val.strip()
+    return not is_ipv4(v) and '.' in v and bool(re.match(r'^[a-zA-Z0-9\.\-]+$', v))
+
+def resolve_to_ip(host_or_ip):
+    """Возвращает чистый IPv4 (если передан домен — резолвит через DNS)."""
+    val = (host_or_ip or '').strip()
+    if is_ipv4(val):
+        return val
+    if val in _DNS_CACHE:
+        return _DNS_CACHE[val]
+    try:
+        ip = socket.gethostbyname(val)
+        if is_ipv4(ip):
+            _DNS_CACHE[val] = ip
+            return ip
+    except Exception:
+        pass
+    _DNS_CACHE[val] = None
+    return None
 
 def get_bot_token():
     try:
@@ -103,11 +136,9 @@ async def download_files():
 
                 entity = await client.get_entity(channel)
                 async for message in client.iter_messages(entity, limit=100):
-                    # 1. Скачиваем прикреплённые .txt файлы
                     if message.document and message.file and message.file.name and message.file.name.lower().endswith('.txt'):
                         path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_{message.file.name}")
                         await client.download_media(message, file=path)
-                    # 2. Сохраняем текстовые посты с аккаунтами
                     if message.text and len(message.text.strip()) > 15:
                         txt_path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_post.txt")
                         with open(txt_path, 'w', encoding='utf-8') as tf:
@@ -117,45 +148,64 @@ async def download_files():
     print("✅ Скачивание завершено!")
 
 def extract_card_accounts(content):
-    """Извлекает аккаунты из текстовых карточек (Username/Password/Host/IP/Ports)."""
-    found = []
+    """
+    Извлекает аккаунты из текстовых карточек:
+    - DarkTunnel: только домен + WS порт (80/8080)
+    - UDP Custom: только чистый IP + приоритет порта 1-65535
+    """
+    dark_items = []
+    udp_items = []
+
     user_m = re.search(r'(?:Username|User|Usuario|Nome de usuario|Имя пользователя)\s*:\s*([^\s\n]+)', content, re.IGNORECASE)
     pass_m = re.search(r'(?:Password|Pass|Contraseña|Contrasinal|Пароль)\s*:\s*([^\s\n]+)', content, re.IGNORECASE)
     if not (user_m and pass_m):
-        return found
+        return dark_items, udp_items
 
     user = user_m.group(1).strip()
     password = pass_m.group(1).strip()
 
     host_m = re.search(r'(?:^|\n)\s*(?:Host|Servidor|Хост)\s*:\s*([a-zA-Z0-9\.\-]+)', content, re.IGNORECASE)
     ip_m = re.search(r'(?:IP(?:\s*Address|\s*адрес|-адрес)?|Endereço IP)\s*:\s*(\d{1,3}(?:\.\d{1,3}){3})', content, re.IGNORECASE)
-    host = host_m.group(1).strip() if host_m else (ip_m.group(1).strip() if ip_m else None)
-    if not host:
-        return found
 
-    # Проверяем наличие WS-портов (80 / 8080) для DarkTunnel
-    ws_m = re.search(r'(?:SSH\s*WS|WS\s*Port|Порт\s*SSH\s*WS)\s*:\s*([^\n]+)', content, re.IGNORECASE)
-    ws_ports = re.findall(r'\b(80|8080)\b', ws_m.group(1)) if ws_m else []
-    if ws_ports:
-        found.append((host, ws_ports[0], user, password))
-    else:
-        found.append((host, "80", user, password))
+    domain_val = host_m.group(1).strip() if (host_m and is_domain(host_m.group(1))) else None
+    ip_val = ip_m.group(1).strip() if (ip_m and is_ipv4(ip_m.group(1))) else None
 
-    # Проверяем наличие OpenSSH / UDP портов (22 / 2222) для UDP Custom
-    ssh_m = re.search(r'(?:OpenSSH|SSH\s*Port|Порт\s*OpenSSH)\s*:\s*([^\n]+)', content, re.IGNORECASE)
-    ssh_ports = re.findall(r'\b(22|2222)\b', ssh_m.group(1)) if ssh_m else []
-    if ssh_ports:
-        found.append((host, ssh_ports[0], user, password))
+    if not ip_val and host_m and is_ipv4(host_m.group(1)):
+        ip_val = host_m.group(1).strip()
+    if not ip_val and domain_val:
+        ip_val = resolve_to_ip(domain_val)
 
-    return found
+    # 1. DarkTunnel — строго при наличии домена
+    if domain_val:
+        ws_m = re.search(r'(?:SSH\s*WS|WS\s*Port|Порт\s*SSH\s*WS)\s*:\s*([^\n]+)', content, re.IGNORECASE)
+        ws_ports = re.findall(r'\b(80|8080)\b', ws_m.group(1)) if ws_m else []
+        ws_port = ws_ports[0] if ws_ports else "80"
+        dark_items.append((domain_val, ws_port, user, password))
+
+    # 2. UDP Custom — строго чистый IP и приоритет порта 1-65535
+    if ip_val:
+        has_range_port = bool(re.search(r'(?:UdpSSH|UDP\s*Custom|UDP\s*Port|Порт\s*UdpSSH|пользовательские\s*настройки)[^\n]*\b1-65535\b', content, re.IGNORECASE)) or ('1-65535' in content)
+        if has_range_port:
+            udp_port = "1-65535"
+        else:
+            ssh_m = re.search(r'(?:OpenSSH|SSH\s*Port|Порт\s*OpenSSH)\s*:\s*([^\n]+)', content, re.IGNORECASE)
+            ssh_ports = re.findall(r'\b(22|2222|\d{2,5})\b', ssh_m.group(1)) if ssh_m else []
+            udp_port = ssh_ports[0] if ssh_ports else "22"
+        udp_items.append((ip_val, udp_port, user, password))
+
+    return dark_items, udp_items
 
 def parse_and_send():
     print("🔍 Ищу новые SSH-аккаунты...")
     old_accounts = load_history()
-    accounts = set()
+
+    raw_general = []
+    card_dark = []
+    card_udp = []
 
     re_sshfield = re.compile(r'"sshField"\s*:\s*"([^@]+)@([^:]+):([^"]+)"')
-    re_general = re.compile(r'([a-zA-Z0-9\.\-]+):(\d+)@([a-zA-Z0-9_\-]+):([^\s"\n]+)')
+    # Поддерживаем как одиночный порт (22, 80), так и диапазон 1-65535
+    re_general = re.compile(r'([a-zA-Z0-9\.\-]+):(1-65535|\d+)@([a-zA-Z0-9_\-]+):([^\s"\n]+)')
     re_host = re.compile(r'"EncryptedHost"\s*:\s*"([^"]+)"')
     re_port = re.compile(r'"EncryptedPort"\s*:\s*"([^"]+)"')
     re_user = re.compile(r'"EncryptedUsername"\s*:\s*"([^"]+)"')
@@ -169,47 +219,78 @@ def parse_and_send():
                     with open(path, 'r', encoding='utf-8', errors='ignore') as f:
                         content = f.read()
 
+                        d_items, u_items = extract_card_accounts(content)
+                        card_dark.extend(d_items)
+                        card_udp.extend(u_items)
+
                         for m in re_sshfield.finditer(content):
                             hp = m.group(1).split(':')
-                            acc = (hp[0], hp[1] if len(hp)>1 else "22", m.group(2), m.group(3))
-                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+                            raw_general.append((hp[0], hp[1] if len(hp) > 1 else "22", m.group(2), m.group(3)))
 
                         h_match = re_host.search(content)
                         p_match = re_port.search(content)
                         u_match = re_user.search(content)
                         pw_match = re_pass.search(content)
                         if h_match and p_match and u_match and pw_match:
-                            acc = (h_match.group(1), p_match.group(1), u_match.group(1), pw_match.group(1))
-                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+                            raw_general.append((h_match.group(1), p_match.group(1), u_match.group(1), pw_match.group(1)))
 
                         for m in re_general.finditer(content):
-                            acc = (m.group(1), m.group(2), m.group(3), m.group(4))
-                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
-
-                        for acc in extract_card_accounts(content):
-                            if f"{acc[0]}:{acc[1]}@{acc[2]}:{acc[3]}" not in old_accounts: accounts.add(acc)
+                            raw_general.append((m.group(1), m.group(2), m.group(3), m.group(4)))
                 except: pass
 
-    print(f"Найдено НОВЫХ уникальных аккаунтов: {len(accounts)}")
+    dark_accounts = set()
+    # Группируем UDP по (ip, user, password), чтобы порт 1-65535 всегда побеждал над 22/2222
+    udp_by_cred = {}
 
-    token = get_bot_token()
-    if not accounts:
-        if token: send_message(token, "🤷‍♂️ Сегодня новых ключей в каналах не найдено.")
-        return
+    def register_udp(ip_addr, port_val, u, pw):
+        if not is_ipv4(ip_addr):
+            return
+        key_id = (ip_addr, u, pw)
+        if port_val == "1-65535" or key_id not in udp_by_cred:
+            udp_by_cred[key_id] = port_val
+
+    # 1. Добавляем из карточек
+    for dom, port, u, pw in card_dark:
+        if is_domain(dom) and port in ['80', '8080']:
+            dark_accounts.add((dom, port, u, pw))
+    for ip_addr, port, u, pw in card_udp:
+        register_udp(ip_addr, port, u, pw)
+
+    # 2. Добавляем из строковых форматов (host:port@user:pass)
+    for host, port, u, pw in raw_general:
+        if port in ['80', '8080']:
+            # В DarkTunnel берём ТОЛЬКО домены
+            if is_domain(host):
+                dark_accounts.add((host, port, u, pw))
+        elif port == '1-65535' or (port.isdigit() and port != '443'):
+            # В UDP Custom берём ТОЛЬКО чистые IP (домены резолвим в IP)
+            clean_ip = host if is_ipv4(host) else resolve_to_ip(host)
+            if clean_ip:
+                register_udp(clean_ip, port, u, pw)
 
     dark_keys = []
     udp_keys = []
     sent_to_history = []
 
-    for host, port, user, password in accounts:
-        if not port.isdigit(): port = "22"
-        acc_str = f"{host}:{port}@{user}:{password}"
-        sent_to_history.append(acc_str)
+    for dom, port, u, pw in sorted(dark_accounts):
+        hist_key = f"DARK:{dom}:{port}@{u}:{pw}"
+        if hist_key not in old_accounts:
+            dark_keys.append((make_dark_link(dom, port, u, pw, "AutoDaily"), f"{dom}:{port}"))
+            sent_to_history.append(hist_key)
 
-        if port in ['80', '8080']:
-            dark_keys.append((make_dark_link(host, port, user, password, "AutoDaily"), f"{host}:{port}"))
-        elif port != '443':
-            udp_keys.append(f"{host}:{port}@{user}:{password}")
+    for (ip_addr, u, pw), port in sorted(udp_by_cred.items()):
+        acc_str = f"{ip_addr}:{port}@{u}:{pw}"
+        hist_key = f"UDP:{acc_str}"
+        if hist_key not in old_accounts:
+            udp_keys.append(acc_str)
+            sent_to_history.append(hist_key)
+
+    print(f"Найдено НОВЫХ: DarkTunnel={len(dark_keys)}, UDP Custom={len(udp_keys)}")
+
+    token = get_bot_token()
+    if not dark_keys and not udp_keys:
+        if token: send_message(token, "🤷‍♂️ Сегодня новых ключей в каналах не найдено.")
+        return
 
     if not token: return
 
