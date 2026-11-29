@@ -171,7 +171,7 @@ def publish_post(token):
         return False
     with open(POST_FILE) as f:
         post_text = f.read().strip()
-    post_text = post_text.replace('[🎁 Получить тест]', '').strip()
+    post_text = post_text.replace('[💎 Получить VIP-ключ]', '').strip()
     
     channels = _get_channels()
     if not channels:
@@ -202,7 +202,7 @@ def publish_post(token):
         return False
     
     keyboard = {'inline_keyboard': [
-        [{'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
+        [{'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
     ]}
     
     success = 0
@@ -221,10 +221,12 @@ def publish_post(token):
         # Случайный заголовок для разнообразия
         import random
         _titles = [
-            "🚀 Разгоняем скорость!", "🔥 Твой быстрый VPN ждет!",
-            "💎 Забирай свой тест-ключ!", "⚡ ️ Максимальная скорость и свобода!",
-            "🌍 Открой свободный интернет!", "🎁 Подарок для тебя — бесплатный VPN!",
-            "🛡 Твой надежный щит в сети!", "✨  Подключайся без ограничений!"
+            "🚀 Максимальная скорость без обрывов!",
+            "⚡ Твой стабильный доступ в сеть!",
+            "🌍 Быстрый интернет без ограничений!",
+            "🛡 Надёжное соединение в один клик!",
+            "🔥 Свежий сервер уже готов к работе!",
+            "✨ Высокая скорость и стабильный пинг!"
         ]
         _random_title = random.choice(_titles)
         

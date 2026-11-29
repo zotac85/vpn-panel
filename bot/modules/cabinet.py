@@ -555,7 +555,7 @@ def show_my_keys(cfg, chat_id, user_id, kind='all', msg_id=None):
                 for s in sponsors:
                     lines.append(f"   📢 @{s}")
                 lines.append("")
-            lines.append(f"Найди в @{primary} пост с кнопкой «🎁 Получить тест»")
+            lines.append(f"Найди в @{primary} пост с кнопкой «💎 Получить VIP-ключ»")
             lines.append("")
             lines.append("━━━━━━━━━━━━━━━━━━━━")
             lines.append(f"🎁 Тест:  {_hours} часов · {_gb} ГБ · {_dev} устр.")
@@ -586,7 +586,7 @@ def show_my_keys(cfg, chat_id, user_id, kind='all', msg_id=None):
         me = _tg(token, 'getMe')
         bot_u = me['result'].get('username', '') if me and me.get('ok') else ''
         keyboard['inline_keyboard'].append([
-            {'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_u}?start=go'}
+            {'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_u}?start=go'}
         ])
         keyboard['inline_keyboard'].append([
             {'text': '💎 Купить VIP ключ', 'callback_data': 'cab_buy_vip'}

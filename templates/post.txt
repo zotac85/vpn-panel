@@ -1,0 +1,19 @@
+<b>{random_title}</b>
+
+🌍 <b>Локации:</b> {location}
+💎 <b>Бесплатный личный VIP-ключ:</b>
+⏳ {hours} ч. | 📊 {gb} ГБ | 📱 {devices} устр.
+🔑 <b>Протокол:</b> SSH + WebSocket
+
+📲 <b>Приложения:</b>
+🤖 <a href="https://play.google.com/store/apps/details?id=net.darktunnel.app">DarkTunnel</a>
+🍏 <a href="https://apps.apple.com/us/app/npv-tunnel/id1629465476">NPV Tunnel</a>
+💻 <a href="https://github.com/zotac85/ArsenVpn">ArsenVPN</a>
+
+📶 <b>Сеть:</b> AGTS / Telecom • 3G / 4G ✅
+
+🤖 <b>Бот:</b> @ArsenVipKeysBot
+📢 <b>Канал:</b> @ArsenVipKeys
+💬 <b>Поддержка:</b> {support}
+
+#vpn #vpntm #tmcell #agts #arsenvipkeys

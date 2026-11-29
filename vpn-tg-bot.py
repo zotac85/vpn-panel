@@ -705,7 +705,7 @@ def handle_start(cfg, chat_id, user_id, first_name, force_verified=None):
                     f"   {sponsors_list.replace(chr(10), chr(10) + '   ')}",
                     "",
                     "3️⃣ Найди в канале пост с кнопкой",
-                    "   «🎁 Получить тест» — нажми её",
+                    "   «💎 Получить VIP-ключ» — нажми её",
                     "",
                     "4️⃣ Прояви активность на постах",
                     "   (лайки, реакции — это важно!)",
@@ -1935,7 +1935,7 @@ def _do_promo_publish(cfg, cb, code, channel_idx):
     me = tg_request(token, 'getMe')
     bot_u = me['result'].get('username', '') if me and me.get('ok') else ''
     kb = {'inline_keyboard': [
-        [{'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_u}?start=go'}],
+        [{'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_u}?start=go'}],
         [{'text': '🎫 Активировать промокод', 'url': f'https://t.me/{bot_u}?start=promo'}]
     ]}
 
@@ -3764,7 +3764,7 @@ def post_to_channel(cfg, chat_id, user_id):
         post_text = f.read().strip().replace('{support}', get_support())
     
     # Убираем визуальный маркер кнопки из текста
-    post_text = post_text.replace('[🎁 Получить тест]', '').strip()
+    post_text = post_text.replace('[💎 Получить VIP-ключ]', '').strip()
     
     # Канал для публикации — первый из channels.txt
     channels = get_channels()
@@ -3777,7 +3777,7 @@ def post_to_channel(cfg, chat_id, user_id):
     bot_username = bot_me.get('result', {}).get('username', '') if bot_me else ''
     keyboard = {
         'inline_keyboard': [
-            [{'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
+            [{'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
         ]
     }
     
@@ -3795,7 +3795,7 @@ def post_to_channel(cfg, chat_id, user_id):
         _ch_deeplink = f'https://t.me/{bot_username}?start=ch_{primary_clean}'
         _keyboard_ch = {
             'inline_keyboard': [
-                [{'text': '🎁 Получить тест', 'url': _ch_deeplink, 'style': 'success'}]
+                [{'text': '💎 Получить VIP-ключ', 'url': _ch_deeplink, 'style': 'success'}]
             ]
         }
         

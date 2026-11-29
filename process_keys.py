@@ -7,6 +7,14 @@ import asyncio
 import requests
 import shutil
 from datetime import datetime, timezone, timedelta
+import sys
+sys.path.insert(0, "/root")
+try:
+    from config_decryptor import decrypt_dark_content, decrypt_hc_content, encrypt_dark_locked
+except ImportError:
+    decrypt_dark_content = lambda b: []
+    decrypt_hc_content = lambda b: []
+
 from telethon.sync import TelegramClient
 from telethon.tl.functions.channels import JoinChannelRequest
 
@@ -89,23 +97,115 @@ def get_bot_token():
     except: pass
     return None
 
-def make_dark_link(host, port, user, password, channel_name):
-    host = clean_val(host)
-    user = clean_val(user)
-    password = clean_val(password)
+_GEO_CACHE = {}
+_COUNTRY_RU = {
+    "DE": ("Германия", "🇩🇪"), "NL": ("Нидерланды", "🇳🇱"), "FI": ("Финляндия", "🇫🇮"),
+    "US": ("США", "🇺🇸"), "GB": ("Англия", "🇬🇧"), "FR": ("Франция", "🇫🇷"),
+    "PL": ("Польша", "🇵🇱"), "SE": ("Швеция", "🇸🇪"), "SG": ("Сингапур", "🇸🇬"),
+    "BR": ("Бразилия", "🇧🇷"), "RU": ("Россия", "🇷🇺"), "TR": ("Турция", "🇹🇷"),
+    "AE": ("ОАЭ", "🇦🇪"), "IN": ("Индия", "🇮🇳"), "JP": ("Япония", "🇯🇵"),
+    "CA": ("Канада", "🇨🇦"), "CH": ("Швейцария", "🇨🇭"), "AT": ("Австрия", "🇦🇹"),
+}
+
+def get_server_geo(host):
+    """Возвращает (название_страны, флаг), например ('Англия', '🇬🇧')."""
+    ip = resolve_to_ip(host)
+    if not ip:
+        return ("Европа", "🌍")
+    if ip in _GEO_CACHE:
+        return _GEO_CACHE[ip]
+    try:
+        r = requests.get(f"http://ip-api.com/json/{ip}?fields=countryCode,country&lang=ru", timeout=4).json()
+        cc = (r.get("countryCode") or "").upper()
+        if cc in _COUNTRY_RU:
+            geo = _COUNTRY_RU[cc]
+        elif r.get("country"):
+            geo = (r["country"], "🌍")
+        else:
+            geo = ("Европа", "🌍")
+    except Exception:
+        geo = ("Европа", "🌍")
+    _GEO_CACHE[ip] = geo
+    return geo
+
+def build_dark_config_message(country_name="США", flag_emoji="🇺🇸"):
+    return (
+        f'<b><font color="#FFE600">🎁 TEST ключ &nbsp;•&nbsp; Локация: {country_name} {flag_emoji}</font></b><br><br>'
+        f'<font color="#FF3B3B"><b>❌ DDOS &nbsp;•&nbsp; Взлом &nbsp;•&nbsp; Торренты &nbsp;•&nbsp; Спам</b></font><br><br>'
+        f'💬 <font color="#00FFB3"><b>Поддержка:</b></font> <a href="https://t.me/ArsenSupportBot"><font color="#00FFB3">@ArsenSupportBot</font></a><br><br>'
+        f'🤖 <font color="#00FFB3"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#00FFB3">@ArsenVipKeysBot</font></a><br><br>'
+        f'📢 <font color="#00FFB3"><b>Канал:</b></font> <a href="https://t.me/ArsenVipKeys"><font color="#00FFB3">@ArsenVipKeys</font></a>'
+    )
+
+def make_open_dark_link(host, port, user, password, profile_name):
     config = {
         "type": "SSH",
-        "name": f"🎁 {channel_name} | {host}:{port}",
+        "name": profile_name,
         "sshTunnelConfig": {
-            "sshConfig": {"host": host, "port": int(port), "username": user, "password": password},
+            "sshConfig": {
+                "host": clean_val(host),
+                "port": int(port),
+                "username": clean_val(user),
+                "password": clean_val(password)
+            },
             "injectConfig": {
-                "mode": "PROXY", "serverNameIndication": "",
-                "proxyHost": PROXY_HOST, "proxyPort": PROXY_PORT, "payload": PAYLOAD
+                "mode": "PROXY",
+                "serverNameIndication": "",
+                "proxyHost": PROXY_HOST,
+                "proxyPort": PROXY_PORT,
+                "payload": PAYLOAD
             }
         }
     }
     j = json.dumps(config, ensure_ascii=False, separators=(',', ':'))
     return "darktunnel://" + base64.urlsafe_b64encode(j.encode("utf-8")).decode("ascii").rstrip("=")
+
+def make_dark_link(host, port, user, password, profile_name, country_name="США", flag_emoji="🇺🇸"):
+    msg_html = (
+        f'<b><font color="#FFD700">🎁 TEST ключ • Локация: {country_name} {flag_emoji}</font></b><br><br>\n'
+        f'<font color="#FF4C4C"><b>❌ DDOS &nbsp;•&nbsp; Взлом &nbsp;•&nbsp; Торренты &nbsp;•&nbsp; Спам</b></font><br><br>\n'
+        f'💬 <font color="#2EE59D"><b>Поддержка:</b></font> <a href="https://t.me/ArsenSupportBot"><font color="#2EE59D">@ArsenSupportBot</font></a><br><br>\n'
+        f'🤖 <font color="#2EE59D"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#2EE59D">@ArsenVipKeysBot</font></a><br><br>\n'
+        f'📢 <font color="#2EE59D"><b>Канал:</b></font> <a href="https://t.me/ArsenVipKeys"><font color="#2EE59D">@ArsenVipKeys</font></a>\n'
+    )
+    return encrypt_dark_locked(
+        name=profile_name,
+        host=clean_val(host),
+        port=int(port),
+        user=clean_val(user),
+        password=clean_val(password),
+        proxy_host=PROXY_HOST,
+        proxy_port=int(PROXY_PORT),
+        payload=PAYLOAD,
+        message=msg_html,
+        connected_message="",
+    )
+
+def build_test_post_caption(country_name, flag_emoji):
+    import random
+    titles = [
+        "⚡ Свежий сервер уже готов к работе!",
+        "🚀 Максимальная скорость без обрывов!",
+        "🌍 Быстрый интернет без ограничений!",
+        "🛡 Надёжное соединение в один клик!",
+        "🔥 Рабочий конфиг для быстрого старта!",
+        "✨ Стабильный доступ в сеть без лишних настроек!"
+    ]
+    return (
+        f"<b>{random.choice(titles)}</b>\n\n"
+        f"🌍 <b>Локация:</b> {flag_emoji} {country_name}\n"
+        f"⏳ <b>Срок:</b> Тестовый\n"
+        f"🔑 <b>Протокол:</b> SSH + WebSocket\n\n"
+        f"📲 <b>Приложения:</b>\n"
+        f"🤖 <a href=\"https://play.google.com/store/apps/details?id=net.darktunnel.app\">DarkTunnel</a> • "
+        f"🍏 <a href=\"https://apps.apple.com/us/app/npv-tunnel/id1629465476\">NPV Tunnel</a> • "
+        f"💻 <a href=\"https://github.com/zotac85/ArsenVpn\">ArsenVPN</a>\n\n"
+        f"📶 <b>Сеть:</b> AGTS / Telecom • TMCELL 3G/4G ✅\n\n"
+        f"🤖 <b>Бот:</b> @ArsenVipKeysBot\n"
+        f"📢 <b>Канал:</b> @ArsenVipKeys\n"
+        f"💬 <b>Поддержка:</b> @ArsenSupportBot\n\n"
+        f"#darktunnel #freevpn #vpn #vpntm #tmcell #agts #arsenvipkeys"
+    )
 
 def send_message(token, text, parse_mode='HTML'):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
@@ -114,12 +214,15 @@ def send_message(token, text, parse_mode='HTML'):
     try: requests.post(url, data=payload, timeout=15)
     except: pass
 
-def send_file(token, filepath, caption):
+def send_file(token, filepath, caption=""):
     url = f"https://api.telegram.org/bot{token}/sendDocument"
     try:
         with open(filepath, 'rb') as f:
             files = {'document': f}
-            data = {'chat_id': TARGET_TG, 'caption': caption, 'parse_mode': 'HTML'}
+            data = {'chat_id': TARGET_TG}
+            if caption:
+                data['caption'] = caption
+                data['parse_mode'] = 'HTML'
             requests.post(url, data=data, files=files, timeout=30)
     except: pass
 
@@ -144,7 +247,7 @@ async def download_files():
                     if message.date and message.date < cutoff_date:
                         break
 
-                    if message.document and message.file and message.file.name and message.file.name.lower().endswith('.txt'):
+                    if message.document and message.file and message.file.name and message.file.name.lower().endswith(('.txt', '.dark', '.hc')):
                         path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_{message.file.name}")
                         await client.download_media(message, file=path)
 
@@ -209,6 +312,122 @@ def extract_card_accounts(content):
 
     return dark_items, udp_items
 
+from concurrent.futures import ThreadPoolExecutor
+import logging
+try:
+    import paramiko
+    logging.getLogger("paramiko").setLevel(logging.CRITICAL)
+except ImportError:
+    paramiko = None
+
+_CHECK_CACHE = {}
+
+def check_ssh_direct(host, port, user, password, timeout=5):
+    """Проверка реального SSH-логина (для 1-65535 пробует порты 22 и 2222)."""
+    if paramiko is None:
+        return True
+    ports_to_try = [22, 2222] if str(port) == "1-65535" else [int(port)]
+    for p in ports_to_try:
+        cache_key = ("ssh", host, p, user, password)
+        if cache_key in _CHECK_CACHE:
+            if _CHECK_CACHE[cache_key]:
+                return True
+            continue
+        ok = False
+        try:
+            sock = socket.create_connection((host, p), timeout=timeout)
+            sock.close()
+            client = paramiko.SSHClient()
+            client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+            client.connect(
+                hostname=host, port=p, username=user, password=password,
+                timeout=timeout, banner_timeout=timeout, auth_timeout=timeout,
+                look_for_keys=False, allow_agent=False
+            )
+            client.close()
+            ok = True
+        except Exception:
+            ok = False
+        _CHECK_CACHE[cache_key] = ok
+        if ok:
+            return True
+    return False
+
+def check_darktunnel_ws(host, port, user, password, fallback_ip=None, timeout=6):
+    """Эталонная проверка DarkTunnel: Proxy -> HTTP 101 WS Upgrade -> SSH auth."""
+    if paramiko is None:
+        return True
+    cache_key = ("dt", host, int(port), user, password)
+    if cache_key in _CHECK_CACHE:
+        return _CHECK_CACHE[cache_key]
+
+    raw_http = (
+        PAYLOAD
+        .replace("[host]", host)
+        .replace("[port]", str(port))
+        .replace("[crlf]", "\r\n")
+        .replace("[lf]", "\n")
+        .replace("[cr]", "\r")
+    )
+    blocks = [b + "\r\n\r\n" for b in raw_http.split("\r\n\r\n") if b.strip()]
+
+    ok = False
+    sock = None
+    try:
+        sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
+        sock.settimeout(timeout)
+        first_line = ""
+        for idx, blk in enumerate(blocks):
+            try:
+                sock.sendall(blk.encode("utf-8"))
+                resp = b""
+                while b"\r\n\r\n" not in resp and len(resp) < 4096:
+                    chunk = sock.recv(512)
+                    if not chunk:
+                        break
+                    resp += chunk
+                if not resp and idx < len(blocks) - 1:
+                    sock.close()
+                    sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
+                    sock.settimeout(timeout)
+                    continue
+                first_line = resp.split(b"\r\n", 1)[0].decode("latin1", errors="ignore")
+                if "101" in first_line:
+                    break
+            except Exception:
+                if idx < len(blocks) - 1:
+                    try:
+                        sock.close()
+                    except Exception:
+                        pass
+                    sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
+                    sock.settimeout(timeout)
+
+        if "101" in first_line or "200" in first_line:
+            transport = paramiko.Transport(sock)
+            transport.banner_timeout = timeout
+            transport.auth_timeout = timeout
+            try:
+                transport.connect(username=user, password=password)
+                ok = transport.is_authenticated()
+            finally:
+                transport.close()
+    except Exception:
+        ok = False
+    finally:
+        if sock:
+            try:
+                sock.close()
+            except Exception:
+                pass
+
+    # Если прокси/CDN не пропустил, но известен прямой IP сервера — проверяем SSH напрямую
+    if not ok and fallback_ip:
+        ok = check_ssh_direct(fallback_ip, "1-65535", user, password, timeout=timeout)
+
+    _CHECK_CACHE[cache_key] = ok
+    return ok
+
 def parse_and_send():
     print("🔍 Ищу SSH-аккаунты за последние 15 дней...")
 
@@ -225,11 +444,42 @@ def parse_and_send():
 
     for root, dirs, files in os.walk(DONOR_DIR):
         for file in files:
-            if file.endswith('.txt'):
+            low = file.lower()
+            if low.endswith(('.dark', '.hc')):
+                path = os.path.join(root, file)
+                try:
+                    with open(path, 'rb') as bf:
+                        raw_b = bf.read()
+                    items = decrypt_dark_content(raw_b) if low.endswith('.dark') else decrypt_hc_content(raw_b)
+                    for it in items:
+                        h = clean_val(it.get('host'))
+                        p = clean_val(str(it.get('port') or '80'))
+                        u = clean_val(it.get('user'))
+                        pw = clean_val(it.get('password'))
+                        if not (h and u and pw):
+                            continue
+                        raw_general.append((h, p, u, pw))
+                        # Если в донорском конфиге указан 443/8880, пробуем также 80 под твой ТМ-прокси
+                        if is_domain(h) and p not in ('80', '8080'):
+                            raw_general.append((h, '80', u, pw))
+                except Exception:
+                    pass
+            elif low.endswith('.txt'):
                 path = os.path.join(root, file)
                 try:
                     with open(path, 'r', encoding='utf-8', errors='ignore') as f:
                         content = f.read()
+
+                        if 'darktunnel://' in content:
+                            for it in decrypt_dark_content(content.encode('utf-8')):
+                                h = clean_val(it.get('host'))
+                                p = clean_val(str(it.get('port') or '80'))
+                                u = clean_val(it.get('user'))
+                                pw = clean_val(it.get('password'))
+                                if h and u and pw:
+                                    raw_general.append((h, p, u, pw))
+                                    if is_domain(h) and p not in ('80', '8080'):
+                                        raw_general.append((h, '80', u, pw))
 
                         d_items, u_items = extract_card_accounts(content)
                         card_dark.extend(d_items)
@@ -283,41 +533,100 @@ def parse_and_send():
             if clean_ip:
                 register_udp(clean_ip, port, u, pw)
 
-    dark_keys = []
-    for dom, port, u, pw in sorted(dark_accounts):
-        dark_keys.append((make_dark_link(dom, port, u, pw, "AutoDaily"), f"{dom}:{port}"))
+    print(f"🔌 Проверяю аккаунты перед отправкой (Dark={len(dark_accounts)}, UDP={len(udp_by_cred)})...")
+
+    cred_to_ip = {(u, pw): ip_addr for (ip_addr, u, pw) in udp_by_cred.keys()}
+
+    def verify_dark(item):
+        dom, port, u, pw = item
+        fb_ip = cred_to_ip.get((u, pw)) or resolve_to_ip(dom)
+        return item if check_darktunnel_ws(dom, port, u, pw, fallback_ip=fb_ip) else None
+
+    def verify_udp(item):
+        (ip_addr, u, pw), port = item
+        return item if check_ssh_direct(ip_addr, port, u, pw) else None
+
+    with ThreadPoolExecutor(max_workers=15) as pool:
+        valid_dark = [x for x in pool.map(verify_dark, sorted(dark_accounts)) if x is not None]
+        valid_udp = [x for x in pool.map(verify_udp, sorted(udp_by_cred.items())) if x is not None]
+
+    print(f"✅ Прошли проверку: DarkTunnel={len(valid_dark)}/{len(dark_accounts)}, UDP Custom={len(valid_udp)}/{len(udp_by_cred)}")
+
+    out_dark_dir = "/root/generated_dark"
+    if os.path.exists(out_dark_dir):
+        shutil.rmtree(out_dark_dir)
+    os.makedirs(out_dark_dir, exist_ok=True)
+
+    today_ddmm = datetime.now().strftime("%d.%m")
+    dark_posts = []
+    flag_counts = {}
+    for idx, (dom, port, u, pw) in enumerate(valid_dark, start=1):
+        country_name, flag_emoji = get_server_geo(dom)
+        profile_name = f"🎁 TEST {country_name} {flag_emoji} {today_ddmm}"
+        dark_uri = make_dark_link(dom, port, u, pw, profile_name, country_name, flag_emoji)
+        flag_counts[country_name] = flag_counts.get(country_name, 0) + 1
+        suffix = f" ({flag_counts[country_name]})" if flag_counts[country_name] > 1 else ""
+        fname = f"TEST {country_name} {today_ddmm}{suffix}.dark"
+        fpath = os.path.join(out_dark_dir, fname)
+        with open(fpath, "w", encoding="utf-8") as df:
+            df.write(dark_uri)
+        caption = build_test_post_caption(country_name, flag_emoji)
+        dark_posts.append({
+            "file": fpath,
+            "filename": fname,
+            "location": f"{flag_emoji} {country_name}",
+            "profile_name": profile_name,
+            "host": dom,
+            "port": port,
+            "user": u,
+            "password": pw,
+            "caption": caption,
+            "link": dark_uri,
+            "open_link": make_open_dark_link(dom, port, u, pw, profile_name)
+        })
+
+    os.makedirs("/etc/UDPCustom", exist_ok=True)
+    with open("/etc/UDPCustom/sponsor_dark_queue.json", "w", encoding="utf-8") as qf:
+        json.dump(dark_posts, qf, ensure_ascii=False, indent=2)
 
     udp_keys = []
-    for (ip_addr, u, pw), port in sorted(udp_by_cred.items()):
+    for (ip_addr, u, pw), port in valid_udp:
         udp_keys.append(f"{ip_addr}:{port}@{u}:{pw}")
 
-    print(f"Найдено (за {MAX_AGE_DAYS} дн.): DarkTunnel={len(dark_keys)}, UDP Custom={len(udp_keys)}")
+    print(f"Найдено (за {MAX_AGE_DAYS} дн.): DarkTunnel={len(dark_posts)}, UDP Custom={len(udp_keys)}")
 
-    token = get_bot_token()
-    if not dark_keys and not udp_keys:
-        if token: send_message(token, f"🤷‍♂️ За последние {MAX_AGE_DAYS} дней ключей в каналах не найдено.")
+    if "--silent" in sys.argv:
+        print("🔇 Тихий режим (--silent): очередь обновлена, отчёт в личку пропущен.")
         return
 
-    if not token: return
+    token = get_bot_token()
+    if not dark_posts and not udp_keys:
+        if token:
+            send_message(token, f"🤷‍♂️ За последние {MAX_AGE_DAYS} дней ключей в каналах не найдено.")
+        return
+
+    if not token:
+        return
 
     if udp_keys:
-        with open("/root/udp_keys.txt", "w") as f: f.write("\n".join(udp_keys))
-        send_file(token, "/root/udp_keys.txt", f"📁 UDP Custom ключи за {MAX_AGE_DAYS} дн. ({len(udp_keys)} шт.)")
+        with open("/root/udp_keys.txt", "w") as f:
+            f.write("\n".join(udp_keys))
+        send_file(token, "/root/udp_keys.txt", "")
 
-    if dark_keys:
+    if dark_posts:
+        open_dir = "/root/open_dark_keys"
+        if os.path.exists(open_dir):
+            shutil.rmtree(open_dir)
+        os.makedirs(open_dir, exist_ok=True)
         with open("/root/dark_keys.txt", "w") as f:
-            f.write("\n".join([k[0] for k in dark_keys]))
-        send_file(token, "/root/dark_keys.txt", f"📁 DarkTunnel ключи за {MAX_AGE_DAYS} дн. ({len(dark_keys)} шт.)")
+            f.write("\n".join([p["open_link"] for p in dark_posts]))
+        for post in dark_posts:
+            open_path = os.path.join(open_dir, post["filename"])
+            with open(open_path, "w", encoding="utf-8") as of:
+                of.write(post["open_link"])
+            send_file(token, open_path, "")
 
-        send_message(token, "📋 <b>DarkTunnel (нажми на ключ для копирования):</b>")
-        for i in range(0, len(dark_keys), 3):
-            chunk = dark_keys[i:i+3]
-            text_lines = []
-            for link, title in chunk:
-                text_lines.append(f"📍 <b>{title}</b>\n<code>{link}</code>")
-            send_message(token, "\n\n".join(text_lines))
-
-    print(f"✅ Успешно отправлено: DarkTunnel={len(dark_keys)}, UDP={len(udp_keys)}")
+    print(f"✅ Успешно отправлено: DarkTunnel={len(dark_posts)}, UDP={len(udp_keys)}")
 
 if __name__ == '__main__':
     asyncio.run(download_files())
