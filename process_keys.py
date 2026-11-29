@@ -248,6 +248,8 @@ async def download_files():
                         break
 
                     if message.document and message.file and message.file.name and message.file.name.lower().endswith(('.txt', '.dark', '.hc')):
+                        if message.file.name.lower().endswith('.dark') and getattr(message.file, 'size', 0) > 6144:
+                            continue
                         path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_{message.file.name}")
                         await client.download_media(message, file=path)
 
@@ -450,6 +452,21 @@ def parse_and_send():
                 try:
                     with open(path, 'rb') as bf:
                         raw_b = bf.read()
+                    if low.endswith('.dark'):
+                        if len(raw_b) > 6144:
+                            continue
+                        try:
+                            import base64 as _b64, json as _js
+                            _t = raw_b.decode('utf-8', errors='ignore').strip()
+                            if _t.lower().startswith('darktunnel://'):
+                                _body = _t.split('://', 1)[1]
+                                _body += '=' * (-len(_body) % 4)
+                                _outer = _js.loads(_b64.urlsafe_b64decode(_body).decode('utf-8', errors='ignore'))
+                                _tt = str(_outer.get('tunnelType') or _outer.get('TunnelType') or '').upper()
+                                if _tt and _tt != 'SSH':
+                                    continue
+                        except Exception:
+                            pass
                     items = decrypt_dark_content(raw_b) if low.endswith('.dark') else decrypt_hc_content(raw_b)
                     for it in items:
                         h = clean_val(it.get('host'))
@@ -498,6 +515,22 @@ def parse_and_send():
 
                         for m in re_general.finditer(content):
                             raw_general.append((clean_val(m.group(1)), m.group(2), clean_val(m.group(3)), clean_val(m.group(4))))
+
+                        # Извлечение из открытых JSON-дампов расшифровщиков (DecryptFiles и др.)
+                        for _jb in re.findall(r'\{[^{}]{20,4000}\}', content):
+                            try:
+                                import json as _json_mod
+                                _obj = _json_mod.loads(_jb)
+                                _jh = clean_val(str(_obj.get('host') or _obj.get('sshHost') or _obj.get('server') or ''))
+                                _jp = clean_val(str(_obj.get('port') or _obj.get('sshPort') or '80'))
+                                _ju = clean_val(str(_obj.get('user') or _obj.get('username') or _obj.get('sshUser') or ''))
+                                _jpw = clean_val(str(_obj.get('password') or _obj.get('pass') or _obj.get('sshPassword') or ''))
+                                if _jh and _ju and _jpw:
+                                    raw_general.append((_jh, _jp, _ju, _jpw))
+                                    if is_domain(_jh) and _jp not in ('80', '8080'):
+                                        raw_general.append((_jh, '80', _ju, _jpw))
+                            except Exception:
+                                pass
                 except: pass
 
     dark_accounts = set()

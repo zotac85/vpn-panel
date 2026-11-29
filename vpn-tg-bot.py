@@ -5721,7 +5721,9 @@ def main():
                             f"Выбери действие 👇"
                         )
                         keyboard = {'inline_keyboard': [
-                            [{'text': '📤 Опубликовать сейчас', 'callback_data': 'post_now'}],
+                            [{'text': '💎 Опубликовать VIP-пост', 'callback_data': 'post_now'}],
+                            [{'text': '⚡ Опубликовать тест-пост', 'callback_data': 'post_test_now'}],
+                            [{'text': '🔍 Запустить парсер', 'callback_data': 'run_parser_now'}],
                             [
                                 {'text': '▶️ Включить', 'callback_data': 'autopost_on'},
                                 {'text': '⏸️ Выключить', 'callback_data': 'autopost_off'}
@@ -5730,14 +5732,32 @@ def main():
                                 {'text': '⏰ Каждые 6ч', 'callback_data': 'autopost_6'},
                                 {'text': '⏰ Каждые 12ч', 'callback_data': 'autopost_12'}
                             ],
-                            [{'text': '📅 Настроить время', 'callback_data': 'autopost_time'}],
-                            [{'text': '🔄 Обновить', 'callback_data': 'admin_post'}],
                             [{'text': '🏠 В админ-панель', 'callback_data': 'adm_main'}]
                         ]}
                         smart_send(cfg['BOT_TOKEN'], cb['message']['chat']['id'], text, reply_markup=keyboard, parse_mode='HTML')
                     elif cb_data == 'post_now':
-                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '💎 Публикую VIP-пост...'})
                         post_to_channel(cfg, cb['message']['chat']['id'], cb_user_id)
+                    elif cb_data == 'post_test_now':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '⚡ Запускаю тест-пост...'})
+                        _chat_id = cb['message']['chat']['id']
+                        def _bg_test_post(_cid=_chat_id, _tok=cfg['BOT_TOKEN']):
+                            import subprocess as _sp
+                            smart_send(_tok, _cid, "⏳ Проверяю скорость ключей из очереди и публикую тест-пост в каналы...", parse_mode='HTML')
+                            res = _sp.run(["/usr/bin/python3", "/usr/local/bin/sponsor-dark-autopost.py"], capture_output=True, text=True)
+                            out = (res.stdout or res.stderr or "Готово").strip()[-1500:]
+                            smart_send(_tok, _cid, f"✅ <b>Тест-пост завершён:</b>\n<pre>{out}</pre>", parse_mode='HTML')
+                        import threading as _th; _th.Thread(target=_bg_test_post, daemon=True).start()
+                    elif cb_data == 'run_parser_now':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔍 Запускаю парсер...'})
+                        _chat_id = cb['message']['chat']['id']
+                        def _bg_parser(_cid=_chat_id, _tok=cfg['BOT_TOKEN']):
+                            import subprocess as _sp
+                            smart_send(_tok, _cid, "⏳ Запущен парсер доноров. Свежие файлы придут в личку по завершении...", parse_mode='HTML')
+                            res = _sp.run(["/usr/bin/python3", "/root/process_keys.py"], capture_output=True, text=True)
+                            out = (res.stdout or res.stderr or "Готово").strip()[-1500:]
+                            smart_send(_tok, _cid, f"✅ <b>Парсер завершил работу:</b>\n<pre>{out}</pre>", parse_mode='HTML')
+                        import threading as _th; _th.Thread(target=_bg_parser, daemon=True).start()
                     elif cb_data == 'autopost_on':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '✅ Включено'})
                         handle_autopost(cfg, cb['message']['chat']['id'], cb_user_id, 'on')
@@ -6902,7 +6922,7 @@ def main():
                     channels_file = "/etc/UDPCustom/donor_channels.txt"
                     with open(channels_file, 'a') as f:
                         f.write(text.strip() + "\n")
-                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ Канал <code>{text.strip()}</code> успешно добавлен в список!")
+                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ Канал <code>{text.strip()}</code> успешно добавлен в список!", parse_mode='HTML')
                     continue
 
                 if pending and pending.startswith('crypto_amount:') and text and not text.startswith('/'):
