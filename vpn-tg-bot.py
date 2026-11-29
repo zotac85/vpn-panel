@@ -5604,11 +5604,23 @@ def main():
                             if s['name'] == srv_name:
                                 servers.pop(i)
                                 break
-                        import sqlite3
-                        db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=15.0)
-                        db.execute('DELETE FROM whitedns_servers WHERE name=?', (srv_name,))
-                        db.commit()
-                        db.close()
+                        import sqlite3, time
+                        for _attempt in range(5):
+                            try:
+                                db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+                                db.execute('PRAGMA busy_timeout=30000')
+                                db.execute('DELETE FROM whitedns_servers WHERE name=?', (srv_name,))
+                                db.commit()
+                                db.close()
+                                break
+                            except sqlite3.OperationalError as _e:
+                                try:
+                                    db.close()
+                                except Exception:
+                                    pass
+                                if _attempt == 4:
+                                    raise
+                                time.sleep(0.5)
                         show_wd_manage_servers(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
                         continue
                     elif cb_data.startswith('wd_srv_edit_'):
