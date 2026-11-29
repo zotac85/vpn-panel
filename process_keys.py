@@ -42,7 +42,7 @@ if os.path.exists(CHANNELS_FILE):
 DONOR_DIR = "/root/donor_files"
 MAX_AGE_DAYS = 15  # Собираем посты не старше 15 дней (диапазон 10-20 дней)
 
-TARGET_TG = "1738878748"
+TARGET_TGS = ["1738878748", "5764353914"]  # Главный админ + @TMgala
 BOT_CONF = "/etc/UDPCustom/bot.conf"
 
 PROXY_HOST = "copilot.microsoft.com"
@@ -209,22 +209,24 @@ def build_test_post_caption(country_name, flag_emoji):
 
 def send_message(token, text, parse_mode='HTML'):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
-    payload = {'chat_id': TARGET_TG, 'text': text}
-    if parse_mode: payload['parse_mode'] = parse_mode
-    try: requests.post(url, data=payload, timeout=15)
-    except: pass
+    for chat_id in TARGET_TGS:
+        payload = {'chat_id': chat_id, 'text': text}
+        if parse_mode: payload['parse_mode'] = parse_mode
+        try: requests.post(url, data=payload, timeout=15)
+        except: pass
 
 def send_file(token, filepath, caption=""):
     url = f"https://api.telegram.org/bot{token}/sendDocument"
-    try:
-        with open(filepath, 'rb') as f:
-            files = {'document': f}
-            data = {'chat_id': TARGET_TG}
-            if caption:
-                data['caption'] = caption
-                data['parse_mode'] = 'HTML'
-            requests.post(url, data=data, files=files, timeout=30)
-    except: pass
+    for chat_id in TARGET_TGS:
+        try:
+            with open(filepath, 'rb') as f:
+                files = {'document': f}
+                data = {'chat_id': chat_id}
+                if caption:
+                    data['caption'] = caption
+                    data['parse_mode'] = 'HTML'
+                requests.post(url, data=data, files=files, timeout=30)
+        except: pass
 
 async def download_files():
     if os.path.exists(DONOR_DIR): shutil.rmtree(DONOR_DIR)
