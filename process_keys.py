@@ -228,26 +228,52 @@ def send_file(token, filepath, caption=""):
                 requests.post(url, data=data, files=files, timeout=30)
         except: pass
 
+PARSER_STATE_FILE = "/etc/UDPCustom/parser_state.json"
+SAVED_ACCOUNTS_FILE = "/etc/UDPCustom/saved_accounts.json"
+
 async def download_files():
-    if os.path.exists(DONOR_DIR): shutil.rmtree(DONOR_DIR)
+    if os.path.exists(DONOR_DIR):
+        shutil.rmtree(DONOR_DIR)
     os.makedirs(DONOR_DIR, exist_ok=True)
+    os.makedirs("/etc/UDPCustom", exist_ok=True)
+
+    state = {}
+    if os.path.exists(PARSER_STATE_FILE):
+        try:
+            with open(PARSER_STATE_FILE, "r", encoding="utf-8") as sf:
+                state = json.load(sf)
+        except Exception:
+            state = {}
 
     cutoff_date = datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)
-    print(f"⏳ Подключаюсь к Telegram (беру посты новее {cutoff_date.strftime('%Y-%m-%d')})...")
+    print(f"⏳ Подключаюсь к Telegram (сканирую только новые посты)...")
 
     async with TelegramClient('/root/session_donor', API_ID, API_HASH) as client:
         for idx, channel in enumerate(CHANNELS):
-            print(f"📥 Скачиваю из {channel}...")
+            print(f"📥 Проверяю {channel}...")
             try:
                 if 't.me/+' in channel or 't.me/joinchat' in channel:
-                    try: await client(JoinChannelRequest(channel))
-                    except: pass
+                    try:
+                        await client(JoinChannelRequest(channel))
+                    except Exception:
+                        pass
 
                 entity = await client.get_entity(channel)
-                async for message in client.iter_messages(entity, limit=200):
-                    # Останавливаемся, как только дошли до постов старше 15 дней
-                    if message.date and message.date < cutoff_date:
+                ch_key = str(getattr(entity, 'id', channel))
+                last_id = int(state.get(ch_key, 0))
+                max_seen_id = last_id
+                new_count = 0
+
+                iter_kwargs = {"limit": 200}
+                if last_id > 0:
+                    iter_kwargs["min_id"] = last_id
+
+                async for message in client.iter_messages(entity, **iter_kwargs):
+                    if last_id == 0 and message.date and message.date < cutoff_date:
                         break
+                    if message.id and message.id > max_seen_id:
+                        max_seen_id = message.id
+                    new_count += 1
 
                     if message.document and message.file and message.file.name and message.file.name.lower().endswith(('.txt', '.dark', '.hc')):
                         if message.file.name.lower().endswith('.dark') and getattr(message.file, 'size', 0) > 6144:
@@ -255,15 +281,21 @@ async def download_files():
                         path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_{message.file.name}")
                         await client.download_media(message, file=path)
 
-                    # Используем raw_text (чистый текст без Markdown-кавычек) с фолбэком на text
                     msg_body = getattr(message, 'raw_text', None) or message.text
                     if msg_body and len(msg_body.strip()) > 15:
                         txt_path = os.path.join(DONOR_DIR, f"ch{idx}_{message.id}_post.txt")
                         with open(txt_path, 'w', encoding='utf-8') as tf:
                             tf.write(msg_body)
+
+                if max_seen_id > last_id:
+                    state[ch_key] = max_seen_id
+                print(f"   ↳ Новых постов: {new_count} (last_id: {last_id} -> {max_seen_id})")
             except Exception as e:
                 print(f"❌ Ошибка канала {channel}: {e}")
-    print("✅ Скачивание завершено!")
+
+    with open(PARSER_STATE_FILE, "w", encoding="utf-8") as sf:
+        json.dump(state, sf, ensure_ascii=False, indent=2)
+    print("✅ Скачивание новых постов завершено!")
 
 def extract_card_accounts(content):
     """
@@ -596,6 +628,23 @@ def parse_and_send():
 
     cred_to_ip = {(u, pw): ip_addr for (ip_addr, u, pw) in udp_by_cred.keys()}
 
+    # Подмешиваем сохранённые рабочие аккаунты с прошлых прогонов для повторной проверки
+    if os.path.exists(SAVED_ACCOUNTS_FILE):
+        try:
+            with open(SAVED_ACCOUNTS_FILE, "r", encoding="utf-8") as af:
+                saved_data = json.load(af)
+            for item in saved_data.get("dark", []):
+                if len(item) == 4:
+                    dark_accounts.add((item[0], str(item[1]), item[2], item[3]))
+            for item in saved_data.get("udp", []):
+                if len(item) == 4:
+                    key_u = (item[0], item[2], item[3])
+                    if key_u not in udp_by_cred:
+                        udp_by_cred[key_u] = str(item[1])
+            print(f"♻️ Добавлено из кэша прошлых проверок: Dark={len(saved_data.get('dark', []))}, UDP={len(saved_data.get('udp', []))}")
+        except Exception as e:
+            print(f"⚠️ Ошибка чтения кэша аккаунтов: {e}")
+
     def verify_dark(item):
         dom, port, u, pw = item
         fb_ip = cred_to_ip.get((u, pw)) or resolve_to_ip(dom)
@@ -610,6 +659,16 @@ def parse_and_send():
         valid_udp = [x for x in pool.map(verify_udp, sorted(udp_by_cred.items())) if x is not None]
 
     print(f"✅ Прошли проверку: DarkTunnel={len(valid_dark)}/{len(dark_accounts)}, UDP Custom={len(valid_udp)}/{len(udp_by_cred)}")
+    # Сохраняем только живые аккаунты для перепроверки в следующий раз (мёртвые автоматически удаляются)
+    try:
+        with open(SAVED_ACCOUNTS_FILE, "w", encoding="utf-8") as af:
+            json.dump({
+                "dark": [list(x) for x in valid_dark],
+                "udp": [[ip_addr, port, u, pw] for (ip_addr, u, pw), port in valid_udp]
+            }, af, ensure_ascii=False, indent=2)
+    except Exception as e:
+        print(f"⚠️ Ошибка сохранения кэша аккаунтов: {e}")
+
 
     out_dark_dir = "/root/generated_dark"
     if os.path.exists(out_dark_dir):
