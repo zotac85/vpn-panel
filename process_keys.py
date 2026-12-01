@@ -47,7 +47,7 @@ BOT_CONF = "/etc/UDPCustom/bot.conf"
 
 PROXY_HOST = "copilot.microsoft.com"
 PROXY_PORT = 80
-PAYLOAD = "CONNECT http://ya.ru HTTP/1.1[crlf]Host: ya.ru[crlf]User-Agent: Mozilla/5.0 [crlf][crlf]GET / HTTP/1.1[crlf]Host: [host][crlf]Connection: Upgrade[crlf]Upgrade: websocket[crlf][crlf]"
+PAYLOAD = "CONNECT / HTTP/1.1[crlf]Host: ya.ru[crlf]User-Agent: Mozilla/5.0 (Linux; Android 13) Chrome/120[crlf][crlf]POST / HTTP/1.1[crlf]Host: [host][crlf]Connection: upgrade[crlf]Upgrade: websocket[crlf][crlf]"
 
 RE_IPV4 = re.compile(r'^\d{1,3}(?:\.\d{1,3}){3}$')
 _DNS_CACHE = {}
@@ -235,7 +235,7 @@ async def download_files():
     cutoff_date = datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)
     print(f"⏳ Подключаюсь к Telegram (беру посты новее {cutoff_date.strftime('%Y-%m-%d')})...")
 
-    async with TelegramClient('session_donor', API_ID, API_HASH) as client:
+    async with TelegramClient('/root/session_donor', API_ID, API_HASH) as client:
         for idx, channel in enumerate(CHANNELS):
             print(f"📥 Скачиваю из {channel}...")
             try:
@@ -357,14 +357,49 @@ def check_ssh_direct(host, port, user, password, timeout=5):
             return True
     return False
 
-def check_darktunnel_ws(host, port, user, password, fallback_ip=None, timeout=6):
-    """Эталонная проверка DarkTunnel: Proxy -> HTTP 101 WS Upgrade -> SSH auth."""
+def check_darktunnel_ws(host, port, user, password, fallback_ip=None, timeout=7):
+    """Реальная 2-этапная проверка DarkTunnel:
+    1) Проверка целевого SSH-WS сервера (host:port) на 101 Switching Protocols + SSH-2.0 баннер.
+    2) Полный проход через PROXY_HOST:PROXY_PORT с эталонным PAYLOAD + SSH auth.
+    """
     if paramiko is None:
         return True
-    cache_key = ("dt", host, int(port), user, password)
+    cache_key = ("dt_v2", host, int(port), user, password)
     if cache_key in _CHECK_CACHE:
         return _CHECK_CACHE[cache_key]
 
+    # Этап 1: Прямая проверка WS -> SSH на целевом хосте (отсекает мёртвые домены/порты)
+    try:
+        s_direct = socket.create_connection((host, int(port)), timeout=4)
+        s_direct.settimeout(4)
+        ws_probe = (
+            f"GET / HTTP/1.1\r\n"
+            f"Host: {host}\r\n"
+            f"Connection: upgrade\r\n"
+            f"Upgrade: websocket\r\n\r\n"
+        ).encode("utf-8")
+        s_direct.sendall(ws_probe)
+        head = b""
+        while b"\r\n\r\n" not in head and len(head) < 2048:
+            ch = s_direct.recv(256)
+            if not ch:
+                break
+            head += ch
+        if b"101" not in head.split(b"\r\n", 1)[0]:
+            s_direct.close()
+            _CHECK_CACHE[cache_key] = False
+            return False
+        # Проверяем, что за 101 реально стоит SSH-сервер (присылает SSH-2.0-...)
+        banner = s_direct.recv(64)
+        s_direct.close()
+        if b"SSH-" not in banner:
+            _CHECK_CACHE[cache_key] = False
+            return False
+    except Exception:
+        _CHECK_CACHE[cache_key] = False
+        return False
+
+    # Этап 2: Полный проход через PROXY_HOST (copilot.microsoft.com:80) с эталонным PAYLOAD
     raw_http = (
         PAYLOAD
         .replace("[host]", host)
@@ -380,40 +415,33 @@ def check_darktunnel_ws(host, port, user, password, fallback_ip=None, timeout=6)
     try:
         sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
         sock.settimeout(timeout)
-        first_line = ""
+        last_status = ""
         for idx, blk in enumerate(blocks):
-            try:
-                sock.sendall(blk.encode("utf-8"))
-                resp = b""
-                while b"\r\n\r\n" not in resp and len(resp) < 4096:
-                    chunk = sock.recv(512)
-                    if not chunk:
-                        break
-                    resp += chunk
-                if not resp and idx < len(blocks) - 1:
-                    sock.close()
-                    sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
-                    sock.settimeout(timeout)
-                    continue
-                first_line = resp.split(b"\r\n", 1)[0].decode("latin1", errors="ignore")
-                if "101" in first_line:
+            sock.sendall(blk.encode("utf-8"))
+            resp = b""
+            while b"\r\n\r\n" not in resp and len(resp) < 4096:
+                chunk = sock.recv(512)
+                if not chunk:
                     break
-            except Exception:
-                if idx < len(blocks) - 1:
-                    try:
-                        sock.close()
-                    except Exception:
-                        pass
-                    sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
-                    sock.settimeout(timeout)
+                resp += chunk
+            if not resp and idx < len(blocks) - 1:
+                sock.close()
+                sock = socket.create_connection((PROXY_HOST, PROXY_PORT), timeout=timeout)
+                sock.settimeout(timeout)
+                continue
+            last_status = resp.split(b"\r\n", 1)[0].decode("latin1", errors="ignore")
 
-        if "101" in first_line or "200" in first_line:
+        if "101" in last_status or "200" in last_status:
             transport = paramiko.Transport(sock)
             transport.banner_timeout = timeout
             transport.auth_timeout = timeout
             try:
                 transport.connect(username=user, password=password)
-                ok = transport.is_authenticated()
+                if transport.is_authenticated():
+                    # Пробный открытие-закрытие сессии, чтобы убедиться, что туннель не рвётся сразу
+                    ch = transport.open_session(timeout=4)
+                    ch.close()
+                    ok = True
             finally:
                 transport.close()
     except Exception:
@@ -424,10 +452,6 @@ def check_darktunnel_ws(host, port, user, password, fallback_ip=None, timeout=6)
                 sock.close()
             except Exception:
                 pass
-
-    # Если прокси/CDN не пропустил, но известен прямой IP сервера — проверяем SSH напрямую
-    if not ok and fallback_ip:
-        ok = check_ssh_direct(fallback_ip, "1-65535", user, password, timeout=timeout)
 
     _CHECK_CACHE[cache_key] = ok
     return ok
@@ -603,8 +627,9 @@ def parse_and_send():
         suffix = f" ({flag_counts[country_name]})" if flag_counts[country_name] > 1 else ""
         fname = f"TEST {country_name} {today_ddmm}{suffix}.dark"
         fpath = os.path.join(out_dark_dir, fname)
+        open_uri = make_open_dark_link(dom, port, u, pw, profile_name)
         with open(fpath, "w", encoding="utf-8") as df:
-            df.write(dark_uri)
+            df.write(open_uri)
         caption = build_test_post_caption(country_name, flag_emoji)
         dark_posts.append({
             "file": fpath,
