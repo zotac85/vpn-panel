@@ -3188,7 +3188,7 @@ def show_admin_panel(cfg, chat_id, user_id, msg_id=None):
         [{'text': '⚙️ SSH WS', 'callback_data': 'manage_services'},
          {'text': '⚙️ UDP Custom', 'callback_data': 'adm_udp_soon'},
          {'text': '⚙️ WhiteDNS', 'callback_data': 'adm_whitedns'}],
-        [{'text': '🕷 Парсер ключей', 'callback_data': 'adm_parser'}]
+        [{'text': '🕷 Парсер ключей', 'callback_data': 'adm_parser'}, {'text': '🔀 Каскад', 'callback_data': 'adm_cascade'}]
     ]}
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': keyboard})
@@ -5280,6 +5280,108 @@ def main():
                             import subprocess
                             subprocess.run(['sed', '-i', f's/^EMOJI=.*/EMOJI={emj}/', '/etc/UDPCustom/reactions.conf'])
                             handle_reactions_menu(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'adm_cascade':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        import sys as _sys
+                        if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                        import cascade_manager as _cm
+                        c_cfg, c_rows = _cm.status_all()
+                        sub_u = c_cfg.get('sub_url') or 'не задана'
+                        short_u = (sub_u[:34] + '...') if len(sub_u) > 37 else sub_u
+                        lines = [
+                            "🔀 <b>УПРАВЛЕНИЕ КАСКАДОМ (VLESS leastLoad)</b>",
+                            "━━━━━━━━━━━━━━━━━━━━",
+                            f"🔗 <b>Подписка:</b> <code>{short_u}</code>",
+                            f"⚡ <b>Режим:</b> SSH WS + Trojan WS → Топ-{c_cfg.get('top_n', 12)}",
+                            "",
+                            "<b>Статус нод:</b>"
+                        ]
+                        kb_rows = []
+                        _cc_flags = {
+                            "DE": "🇩🇪 DE", "FI": "🇫🇮 FI", "NL": "🇳🇱 NL",
+                            "PL": "🇵🇱 PL", "GB": "🇬🇧 GB", "US": "🇺🇸 US",
+                            "FR": "🇫🇷 FR", "SE": "🇸🇪 SE", "LV": "🇱🇻 LV", "EE": "🇪🇪 EE"
+                        }
+                        for r in c_rows:
+                            clean_name = r['name'].replace('_', ' ').strip()
+                            if r['cascade']:
+                                raw_loc = str(r.get('active_out') or 'auto').upper()
+                                loc_badge = _cc_flags.get(raw_loc, raw_loc)
+                                lines.append(f"🟢 <b>{clean_name}</b> — пул: <b>{r['pool']}</b>, локация: <b>{loc_badge}</b>")
+                                kb_rows.append([{'text': f"🔴 Выключить: {clean_name}", 'callback_data': f"adm_casc_off:{r['ip']}"}])
+                            else:
+                                st_ico = "⚪" if r['online'] else "🔸"
+                                lines.append(f"{st_ico} <b>{clean_name}</b> — прямой выход")
+                                kb_rows.append([{'text': f"🚀 Включить: {clean_name}", 'callback_data': f"adm_casc_on:{r['ip']}"}])
+                        kb_rows.append([
+                            {'text': '🔗 Ссылка подписки', 'callback_data': 'adm_casc_url'},
+                            {'text': '🔄 Обновить пул', 'callback_data': 'adm_casc_sync'}
+                        ])
+                        kb_rows.append([{'text': '⬅️ Назад', 'callback_data': 'adm_main'}])
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': "\n".join(lines),
+                            'parse_mode': 'HTML',
+                            'reply_markup': {'inline_keyboard': kb_rows}
+                        })
+                        continue
+
+                    elif cb_data.startswith('adm_casc_on:'):
+                        _tip = cb_data.split(':', 1)[1]
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Настраиваю {_tip}...'})
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], f"⏳ <b>Настраиваю каскад на {_tip}...</b>\nПроверка ключей и запуск балансировщика займёт 10–20 секунд.", parse_mode='HTML')
+                        import threading as _th, sys as _sys
+                        def _w_on(_chat, _ip):
+                            try:
+                                if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                                import cascade_manager as _cm
+                                _, msg = _cm.enable_node(_ip)
+                                send_message(cfg['BOT_TOKEN'], _chat, msg, parse_mode='HTML')
+                            except Exception as _e:
+                                send_message(cfg['BOT_TOKEN'], _chat, f"❌ Сбой задачи для {_ip}: {_e}")
+                        _th.Thread(target=_w_on, args=(cb['message']['chat']['id'], _tip), daemon=True).start()
+                        continue
+
+                    elif cb_data.startswith('adm_casc_off:'):
+                        _tip = cb_data.split(':', 1)[1]
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Отключаю {_tip}...'})
+                        import sys as _sys
+                        if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                        import cascade_manager as _cm
+                        _, msg = _cm.disable_node(_tip)
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], msg, parse_mode='HTML')
+                        continue
+
+                    elif cb_data == 'adm_casc_sync':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'Обновляю пул...'})
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], "🔄 <b>Обновляю пул VLESS-серверов на всех активных нодах...</b>", parse_mode='HTML')
+                        import threading as _th, sys as _sys
+                        def _w_sync(_chat):
+                            try:
+                                if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                                import cascade_manager as _cm
+                                res = _cm.sync_all()
+                                send_message(cfg['BOT_TOKEN'], _chat, f"📊 <b>Результат обновления каскада:</b>\n\n{res}", parse_mode='HTML')
+                            except Exception as _e:
+                                send_message(cfg['BOT_TOKEN'], _chat, f"❌ Сбой обновления пула: {_e}")
+                        _th.Thread(target=_w_sync, args=(cb['message']['chat']['id'],), daemon=True).start()
+                        continue
+
+                    elif cb_data == 'adm_casc_url':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        from bot_modules import db as _db
+                        _db.set_pending(cb_user_id, 'cascade_set_url')
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_cascade'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': "🔗 <b>Отправь новую ссылку на подписку с VLESS-ключами</b> (Google Drive или обычный URL подписки):",
+                            'parse_mode': 'HTML',
+                            'reply_markup': kb
+                        })
+                        continue
+
                     elif cb_data == 'adm_parser':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         NL = chr(10)
@@ -6915,6 +7017,21 @@ def main():
                         'parse_mode': 'HTML',
                         'reply_markup': kb_ok
                     })
+                    continue
+
+                if pending == 'cascade_set_url' and text and not text.startswith('/'):
+                    _db.clear_pending(user_id)
+                    new_u = text.strip()
+                    if not (new_u.startswith('http://') or new_u.startswith('https://')):
+                        send_message(cfg['BOT_TOKEN'], chat_id, "❌ Ссылка должна начинаться с <code>http://</code> или <code>https://</code>", parse_mode='HTML')
+                        continue
+                    import sys as _sys
+                    if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                    import cascade_manager as _cm
+                    c_cfg = _cm.load_cfg()
+                    c_cfg['sub_url'] = new_u
+                    _cm.save_cfg(c_cfg)
+                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ <b>Ссылка подписки каскада сохранена!</b>\n<code>{new_u}</code>\n\nНажми «🔄 Обновить пул» в меню каскада, чтобы применить её на нодах.", parse_mode='HTML')
                     continue
 
                 if pending == 'add_channel_parser' and text and not text.startswith('/'):

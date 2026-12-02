@@ -746,6 +746,45 @@ _nodes_install_xray() {
     read -p "Нажмите Enter..."
 }
 
+_nodes_cascade_menu() {
+    while true; do
+        clear
+        echo -e "${CYAN}═══════════════════════════════════════════════${NC}"
+        echo -e "     ${YELLOW}🔀 КАСКАД И БАЛАНСИРОВЩИК (VLESS leastPing)${NC}"
+        echo -e "${CYAN}═══════════════════════════════════════════════${NC}"
+        echo ""
+        python3 /usr/local/sbin/cascade_manager.py status | while IFS='|' read -r cid cname cip cst cpool cout; do
+            if [[ "$cid" == URL:* ]]; then
+                echo -e "  🔗 Подписка: ${CYAN}${cid#URL: }${NC}"
+                echo ""
+                printf "  %-3s %-18s %-16s %-8s %-8s %-10s\n" "ID" "Нода" "IP" "Каскад" "Пул" "Выход"
+                echo "  ────────────────────────────────────────────────────────────────"
+            else
+                if [ "$cst" = "ON" ]; then
+                    printf "  %-3s %-18s %-16s ${GREEN}%-8s${NC} %-8s %-10s\n" "$cid" "$cname" "$cip" "ON" "$cpool" "$cout"
+                else
+                    printf "  %-3s %-18s %-16s ${YELLOW}%-8s${NC} %-8s %-10s\n" "$cid" "$cname" "$cip" "OFF" "-" "-"
+                fi
+            fi
+        done
+        echo ""
+        echo -e "  1) 🚀 Включить / Переустановить каскад на ноде"
+        echo -e "  2) 🛑 Отключить каскад на ноде"
+        echo -e "  3) 🔗 Изменить URL подписки (источник ключей)"
+        echo -e "  4) 🔄 Обновить пул серверов на всех активных нодах"
+        echo -e "  0) ↩️  Назад"
+        echo ""
+        read -p "Выберите действие [0-4]: " c_ch
+        case "$c_ch" in
+            1) read -p "Введите IP ноды: " tip; [ -n "$tip" ] && python3 /usr/local/sbin/cascade_manager.py enable "$tip"; read -p "Нажмите Enter..." ;;
+            2) read -p "Введите IP ноды: " tip; [ -n "$tip" ] && python3 /usr/local/sbin/cascade_manager.py disable "$tip"; read -p "Нажмите Enter..." ;;
+            3) read -p "Новый URL подписки: " nu; [ -n "$nu" ] && python3 /usr/local/sbin/cascade_manager.py set_url "$nu" && python3 /usr/local/sbin/cascade_manager.py sync; read -p "Нажмите Enter..." ;;
+            4) python3 /usr/local/sbin/cascade_manager.py sync; read -p "Нажмите Enter..." ;;
+            0) return ;;
+        esac
+    done
+}
+
 menu_nodes() {
     while true; do
         clear
@@ -796,9 +835,10 @@ menu_nodes() {
         echo -e " 15) ✏️  Редактировать ноду"
         echo -e " 16) 🔑 Управление токеном для нод"
         echo -e " 17) 🚀 Xray (Trojan) на нодах — установить/обновить"
+        echo -e " 18) 🔀 Каскад и балансировщик (VLESS leastPing)"
         echo -e " 0) ↩️  Назад"
         echo ""
-        read -p "Выберите действие [0-17]: " n_choice
+        read -p "Выберите действие [0-18]: " n_choice
         case "$n_choice" in
             1) _nodes_add ;;
             2) _nodes_check_all ;;
@@ -817,6 +857,7 @@ menu_nodes() {
             15) _nodes_edit ;;
             16) _nodes_token_menu ;;
             17) _nodes_install_xray ;;
+            18) _nodes_cascade_menu ;;
             0) return ;;
         esac
     done

@@ -1,0 +1,5 @@
+{
+  "sub_url": "https://www.googleapis.com/drive/v3/files/YOUR_FILE_ID?alt=media&key=YOUR_API_KEY",
+  "top_n": 30,
+  "enabled_nodes": []
+}
