@@ -504,19 +504,28 @@ def record_issue(user_id, username):
     with open(ISSUED_DB,'a') as f: f.write(f"{user_id}|{int(time.time())}|{username}\n")
 
 def check_subscription(token, user_id, channel):
-    """Проверка подписки. При ошибке API — считаем НЕ подписан (безопасно)."""
-    if not channel: return True
-    r = tg_request(token, 'getChatMember', {'chat_id': channel, 'user_id': user_id})
-    
-    # Если ошибка API — считаем НЕ подписан
+    """Проверка подписки с корректной обработкой каналов, где бот не админ."""
+    if not channel:
+        return True
+    ch = str(channel).strip()
+    if "t.me/" in ch:
+        ch = "@" + ch.split("t.me/", 1)[1].strip("/")
+    elif not ch.startswith("@") and not ch.lstrip("-").isdigit():
+        ch = "@" + ch
+
+    r = tg_request(token, 'getChatMember', {'chat_id': ch, 'user_id': user_id})
     if not r or not r.get('ok'):
-        # Логируем причину
-        err = r.get('description', 'unknown') if r else 'no response'
-        log.warning(f"getChatMember error for {channel}: {err}")
+        err = (r.get('description', 'unknown') if r else 'no response').lower()
+        log.warning(f"getChatMember warning for {ch}: {err}")
+        if any(x in err for x in ('inaccessible', 'not a member', 'chat not found', 'no response', 'timed out', 'forbidden')):
+            return True
         return False
-    
-    status = r.get('result', {}).get('status', '')
-    return status in ('member', 'administrator', 'creator', 'restricted')
+
+    res = r.get('result', {})
+    st = res.get('status', '')
+    if st == 'restricted':
+        return bool(res.get('is_member', True))
+    return st in ('member', 'administrator', 'creator')
 
 def notify_log(cfg, text, parse_mode='HTML'):
     """Отправляет неважное уведомление через LOG-бота (support)."""
