@@ -133,7 +133,7 @@ def build_dark_config_message(country_name="США", flag_emoji="🇺🇸"):
         f'<b><font color="#FFE600">🎁 TEST ключ &nbsp;•&nbsp; Локация: {country_name} {flag_emoji}</font></b><br><br>'
         f'<font color="#FF3B3B"><b>❌ DDOS &nbsp;•&nbsp; Взлом &nbsp;•&nbsp; Торренты &nbsp;•&nbsp; Спам</b></font><br><br>'
         f'💬 <font color="#00FFB3"><b>Поддержка:</b></font> <a href="https://t.me/ArsenSupportBot"><font color="#00FFB3">@ArsenSupportBot</font></a><br><br>'
-        f'🤖 <font color="#00FFB3"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#00FFB3">@ArsenVipKeysBot</font></a><br><br>'
+        f'🤖 <font color="#00FFB3"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#00FFB3">@ArsenDarkBot</font></a><br><br>'
         f'📢 <font color="#00FFB3"><b>Канал:</b></font> <a href="https://t.me/ArsenVipKeys"><font color="#00FFB3">@ArsenVipKeys</font></a>'
     )
 
@@ -165,7 +165,7 @@ def make_dark_link(host, port, user, password, profile_name, country_name="СШ�
         f'<b><font color="#FFD700">🎁 TEST ключ • Локация: {country_name} {flag_emoji}</font></b><br><br>\n'
         f'<font color="#FF4C4C"><b>❌ DDOS &nbsp;•&nbsp; Взлом &nbsp;•&nbsp; Торренты &nbsp;•&nbsp; Спам</b></font><br><br>\n'
         f'💬 <font color="#2EE59D"><b>Поддержка:</b></font> <a href="https://t.me/ArsenSupportBot"><font color="#2EE59D">@ArsenSupportBot</font></a><br><br>\n'
-        f'🤖 <font color="#2EE59D"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#2EE59D">@ArsenVipKeysBot</font></a><br><br>\n'
+        f'🤖 <font color="#2EE59D"><b>VIP-ключи без обрывов:</b></font> <a href="https://t.me/ArsenVipKeysBot"><font color="#2EE59D">@ArsenDarkBot</font></a><br><br>\n'
         f'📢 <font color="#2EE59D"><b>Канал:</b></font> <a href="https://t.me/ArsenVipKeys"><font color="#2EE59D">@ArsenVipKeys</font></a>\n'
     )
     return encrypt_dark_locked(
@@ -201,7 +201,7 @@ def build_test_post_caption(country_name, flag_emoji):
         f"🍏 <a href=\"https://apps.apple.com/us/app/npv-tunnel/id1629465476\">NPV Tunnel</a> • "
         f"💻 <a href=\"https://github.com/zotac85/ArsenVpn\">ArsenVPN</a>\n\n"
         f"📶 <b>Сеть:</b> AGTS / Telecom • TMCELL 3G/4G ✅\n\n"
-        f"🤖 <b>Бот:</b> @ArsenVipKeysBot\n"
+        f"🤖 <b>Бот:</b> @ArsenDarkBot\n"
         f"📢 <b>Канал:</b> @ArsenVipKeys\n"
         f"💬 <b>Поддержка:</b> @ArsenSupportBot\n\n"
         f"#darktunnel #freevpn #vpn #vpntm #tmcell #agts #arsenvipkeys"

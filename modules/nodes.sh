@@ -8,7 +8,7 @@ _nodes_py() {
     python3 - "$@" << 'PYEOF_INNER'
 import sqlite3, sys
 db = sqlite3.connect('/etc/UDPCustom/vpn.db')
-args = sys.argv[1:]
+args = [a.encode('utf-8', 'surrogateescape').decode('utf-8', 'ignore') for a in sys.argv[1:]]
 cmd = args[0] if args else 'list'
 
 if cmd == 'list':
