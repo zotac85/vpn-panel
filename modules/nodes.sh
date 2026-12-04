@@ -229,6 +229,7 @@ _nodes_sync_all_users() {
     python3 - > "$TMP_FILE" << 'PYCODE'
 import sqlite3, time
 db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;')
 now = int(time.time())
 for tbl in ['test_keys', 'vip_keys']:
     for login, pwd, dev, exp in db.execute(f"SELECT login, password, devices, expires_at FROM {tbl} WHERE expires_at > ?", (now,)).fetchall():
@@ -247,7 +248,7 @@ PYCODE
     echo -e "${CYAN}Активных юзеров в БД: $TOTAL${NC}"
     echo ""
 
-    mapfile -t NODE_LINES < <(_nodes_py list | awk -F'|' '$7=="0"')
+    mapfile -t NODE_LINES < <(_nodes_py list | awk -F'|' '$8=="1"')
     if [ "${#NODE_LINES[@]}" -eq 0 ]; then
         echo -e "${YELLOW}Нет нод (кроме мастера)${NC}"
         rm -f "$TMP_FILE"
@@ -275,7 +276,16 @@ PYCODE
         FAIL=0
         while IFS='|' read -r login pwd dev exp; do
             [ -z "$login" ] && continue
-            RES=$(timeout 15s ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p "$_sp" root@"$_ip" "node-user.sh add '$login' '$pwd' '$exp' && node-user.sh setlimit '$login' '$dev'" < /dev/null 2>/dev/null)
+            if [ "$_im" = "1" ]; then
+                mkdir -p /etc/UDPCustom/passwords /etc/UDPCustom/limits /etc/UDPCustom/expire_ts
+                printf "%s" "$pwd" > "/etc/UDPCustom/passwords/$login"
+                printf "%s" "$dev" > "/etc/UDPCustom/limits/$login"
+                printf "%s" "$exp" > "/etc/UDPCustom/expire_ts/$login"
+                id -u "$login" >/dev/null 2>&1 || useradd -M -s /usr/sbin/nologin "$login" 2>/dev/null
+                echo "$login:$pwd" | chpasswd 2>/dev/null && RES="OK" || RES="ERR"
+            else
+                RES=$(timeout 15s ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o ConnectTimeout=2 -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -p "$_sp" root@"$_ip" "node-user.sh add '$login' '$pwd' '$exp' && node-user.sh setlimit '$login' '$dev'" < /dev/null 2>/dev/null)
+            fi
             if echo "$RES" | grep -q "OK"; then
                 OK=$((OK+1))
             else
@@ -477,6 +487,7 @@ _nodes_change_domain() {
     row=$(python3 -c "
 import sqlite3, sys
 db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;')
 rows = db.execute('SELECT id,name,host,tls_host,ip,ssh_port,ws_port,is_master FROM nodes ORDER BY is_master DESC, id').fetchall()
 try:
     idx = int('$nid') - 1
@@ -988,7 +999,8 @@ _nodes_master_settings() {
                 read -p "Новый домен (Enter — отмена): " nd
                 [ -z "$nd" ] && continue
                 echo "$nd" > "$DOMAIN_FILE"
-                python3 -c "import sqlite3; db=sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0); db.execute(\"UPDATE nodes SET host=? WHERE is_master=1\", ('$nd',)); db.commit()" 2>/dev/null
+                python3 -c "import sqlite3; db=sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;'); db.execute(\"UPDATE nodes SET host=? WHERE is_master=1\", ('$nd',)); db.commit()" 2>/dev/null
                 echo -e "${GREEN}✅  Домен сохранён${NC}"
                 sleep 1
                 ;;
@@ -1000,7 +1012,8 @@ _nodes_master_settings() {
                 else
                     echo "SERVER_LOCATION=\"$nl\"" >> "$CONF"
                 fi
-                python3 -c "import sqlite3; db=sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0); db.execute(\"UPDATE nodes SET name=? WHERE is_master=1\", ('$nl',)); db.commit()" 2>/dev/null
+                python3 -c "import sqlite3; db=sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;'); db.execute(\"UPDATE nodes SET name=? WHERE is_master=1\", ('$nl',)); db.commit()" 2>/dev/null
                 systemctl restart vpn-tg-bot 2>/dev/null
                 echo -e "${GREEN}✅  Локация сохранена, бот перезапущен${NC}"
                 sleep 2
@@ -1035,6 +1048,7 @@ _nodes_auto_add() {
     local existing_row=$(python3 -c "
 import sqlite3
 db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;')
 r = db.execute('SELECT id, name, host, tls_host, ssh_port, ws_port FROM nodes WHERE ip=?', ('$ip',)).fetchone()
 if r: print('|'.join(str(x) for x in r))
 ")
@@ -1166,6 +1180,7 @@ if r: print('|'.join(str(x) for x in r))
     python3 - > "$TMP_FILE" << 'PYCODE'
 import sqlite3, time
 db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+db.execute('PRAGMA busy_timeout=30000;')
 now = int(time.time())
 for tbl in ['test_keys', 'vip_keys']:
     for login, pwd, dev, exp in db.execute(f"SELECT login, password, devices, expires_at FROM {tbl} WHERE expires_at > ?", (now,)).fetchall():
