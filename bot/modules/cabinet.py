@@ -2087,7 +2087,7 @@ def show_referrals(cfg, chat_id, user_id, msg_id=None):
 
     user = db.get_user(user_id)
     ref_code = user['ref_code'] if user else 'unknown'
-    bot_username = 'ArsenVipKeysBot'
+    bot_username = 'ArsenDarkBot'
     me = _tg(token, 'getMe')
     if me and me.get('ok'):
         bot_username = me['result'].get('username', bot_username)
@@ -2589,7 +2589,7 @@ def handle_cabinet_callback(cfg, cb_data, cb, user_id, first_name):
             "",
             "━━━━━━━━━━━━━━━━━━━━",
             f"🔗 <b>Твоя ссылка:</b>",
-            f"https://t.me/ArsenVipKeysBot?start=ref_{ref_code}",
+            f"https://t.me/ArsenDarkBot?start=ref_{ref_code}",
             "",
             f"📊 Приглашено: <b>{ref_count}</b>",
             f"💰 Заработано: <b>{ref_bonus:.2f} USDT</b>",
@@ -2610,7 +2610,7 @@ def handle_cabinet_callback(cfg, cb_data, cb, user_id, first_name):
         if not ref_code:
             send_message(cfg['BOT_TOKEN'], chat_id, '❌ Ошибка: код не найден')
             return True
-        bot_username = 'ArsenVipKeysBot'
+        bot_username = 'ArsenDarkBot'
         ref_link = f'https://t.me/{bot_username}?start=ref_{ref_code}'
         share_url = f'https://t.me/share/url?url={ref_link}&text=🔥 Присоединяйся к ArsenKeys VPN! Быстрый и безопасный интернет без блокировок.'
         NL = chr(10)
@@ -3126,6 +3126,8 @@ def _get_wd_srv_names():
     except:
         return []
 WD_SRV_NAMES = _get_wd_srv_names()
+if not WD_SRV_NAMES:
+    WD_SRV_NAMES = ['🇬🇧 Англия', '🇩🇪 Германия', '🇫🇮 Финляндия', '🇵🇱 Польша', '🇳🇱 Нидерланды']
 WD_PROF_NAMES = ['📱 3G', '📶 WiFi', '🖥 ADSL']
 WD_RES_PATHS = ['/etc/UDPCustom/whitedns_resolvers.txt']
 WD_SET_PATHS = ['/etc/UDPCustom/whitedns_settings.txt']
@@ -3161,6 +3163,13 @@ def send_whitedns_files(cfg, chat_id, user_id, server_idx):
     import os
     import json
     token = cfg['BOT_TOKEN']
+    
+    # --- ЗАЩИТА ОТ ОШИБКИ INDEX ---
+    _srv_list = _wd_c_read_servers()
+    if not _srv_list or server_idx >= len(_srv_list) or server_idx < 0:
+        server_idx = 0  # Если индекс битый, берем первый сервер
+    # ------------------------------
+    
     _wd_c_log(user_id, chat_id, server_idx, 0)
     
     # 1. Удаляем предыдущие файлы, если они были

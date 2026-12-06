@@ -623,8 +623,20 @@ def handle_start(cfg, chat_id, user_id, first_name, force_verified=None):
                     f"\n💎 Есть VIP-ключи. Нужен VIP-ключ? Пиши в поддержку: {get_support()}"
                 )
             keyboard = {'inline_keyboard': []}
-            for ch in not_sub:
-                keyboard['inline_keyboard'].append([{'text': f'📢 @{ch}', 'url': f'https://t.me/{ch}'}])
+            folder_url = ""
+            try:
+                import sqlite3 as _sq_f
+                _cf = _sq_f.connect("/opt/happ-vpn/subscriptions.db")
+                _rf = _cf.execute("SELECT value FROM settings WHERE key='sponsor_folder_url'").fetchone()
+                _cf.close()
+                folder_url = (_rf[0] if _rf else "").strip()
+            except Exception:
+                folder_url = ""
+            if folder_url:
+                keyboard['inline_keyboard'].append([{'text': '📁 Подписаться на все каналы сразу', 'url': folder_url}])
+            else:
+                for ch in not_sub:
+                    keyboard['inline_keyboard'].append([{'text': f'📢 @{ch}', 'url': f'https://t.me/{ch}'}])
             keyboard['inline_keyboard'].append([{'text': '✅ Я подписался → Проверить', 'callback_data': 'check_verified'}])
     
         elif verified:
@@ -5141,7 +5153,7 @@ def main():
                     # Кнопка из КАНАЛА → popup + выдача в личку
                     if cb_data == 'channel_test':
                         bot_me = tg_request(cfg['BOT_TOKEN'], 'getMe')
-                        bot_username = bot_me.get('result', {}).get('username', 'ArsenVipKeysBot') if bot_me else 'ArsenVipKeysBot'
+                        bot_username = bot_me.get('result', {}).get('username', 'ArsenDarkBot') if bot_me else 'ArsenDarkBot'
                         popup_text = '✅ Запрос принят!\n\n📱 Открой @' + bot_username + ' — там твой ключ или кнопка «Подписаться»'
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {
                             'callback_query_id': cb['id'],

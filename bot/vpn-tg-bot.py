@@ -504,19 +504,28 @@ def record_issue(user_id, username):
     with open(ISSUED_DB,'a') as f: f.write(f"{user_id}|{int(time.time())}|{username}\n")
 
 def check_subscription(token, user_id, channel):
-    """Проверка подписки. При ошибке API — считаем НЕ подписан (безопасно)."""
-    if not channel: return True
-    r = tg_request(token, 'getChatMember', {'chat_id': channel, 'user_id': user_id})
-    
-    # Если ошибка API — считаем НЕ подписан
+    """Проверка подписки с корректной обработкой каналов, где бот не админ."""
+    if not channel:
+        return True
+    ch = str(channel).strip()
+    if "t.me/" in ch:
+        ch = "@" + ch.split("t.me/", 1)[1].strip("/")
+    elif not ch.startswith("@") and not ch.lstrip("-").isdigit():
+        ch = "@" + ch
+
+    r = tg_request(token, 'getChatMember', {'chat_id': ch, 'user_id': user_id})
     if not r or not r.get('ok'):
-        # Логируем причину
-        err = r.get('description', 'unknown') if r else 'no response'
-        log.warning(f"getChatMember error for {channel}: {err}")
+        err = (r.get('description', 'unknown') if r else 'no response').lower()
+        log.warning(f"getChatMember warning for {ch}: {err}")
+        if any(x in err for x in ('inaccessible', 'not a member', 'chat not found', 'no response', 'timed out', 'forbidden')):
+            return True
         return False
-    
-    status = r.get('result', {}).get('status', '')
-    return status in ('member', 'administrator', 'creator', 'restricted')
+
+    res = r.get('result', {})
+    st = res.get('status', '')
+    if st == 'restricted':
+        return bool(res.get('is_member', True))
+    return st in ('member', 'administrator', 'creator')
 
 def notify_log(cfg, text, parse_mode='HTML'):
     """Отправляет неважное уведомление через LOG-бота (support)."""
@@ -614,8 +623,20 @@ def handle_start(cfg, chat_id, user_id, first_name, force_verified=None):
                     f"\n💎 Есть VIP-ключи. Нужен VIP-ключ? Пиши в поддержку: {get_support()}"
                 )
             keyboard = {'inline_keyboard': []}
-            for ch in not_sub:
-                keyboard['inline_keyboard'].append([{'text': f'📢 @{ch}', 'url': f'https://t.me/{ch}'}])
+            folder_url = ""
+            try:
+                import sqlite3 as _sq_f
+                _cf = _sq_f.connect("/opt/happ-vpn/subscriptions.db")
+                _rf = _cf.execute("SELECT value FROM settings WHERE key='sponsor_folder_url'").fetchone()
+                _cf.close()
+                folder_url = (_rf[0] if _rf else "").strip()
+            except Exception:
+                folder_url = ""
+            if folder_url:
+                keyboard['inline_keyboard'].append([{'text': '📁 Подписаться на все каналы сразу', 'url': folder_url}])
+            else:
+                for ch in not_sub:
+                    keyboard['inline_keyboard'].append([{'text': f'📢 @{ch}', 'url': f'https://t.me/{ch}'}])
             keyboard['inline_keyboard'].append([{'text': '✅ Я подписался → Проверить', 'callback_data': 'check_verified'}])
     
         elif verified:
@@ -705,7 +726,7 @@ def handle_start(cfg, chat_id, user_id, first_name, force_verified=None):
                     f"   {sponsors_list.replace(chr(10), chr(10) + '   ')}",
                     "",
                     "3️⃣ Найди в канале пост с кнопкой",
-                    "   «🎁 Получить тест» — нажми её",
+                    "   «💎 Получить VIP-ключ» — нажми её",
                     "",
                     "4️⃣ Прояви активность на постах",
                     "   (лайки, реакции — это важно!)",
@@ -1935,7 +1956,7 @@ def _do_promo_publish(cfg, cb, code, channel_idx):
     me = tg_request(token, 'getMe')
     bot_u = me['result'].get('username', '') if me and me.get('ok') else ''
     kb = {'inline_keyboard': [
-        [{'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_u}?start=go'}],
+        [{'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_u}?start=go'}],
         [{'text': '🎫 Активировать промокод', 'url': f'https://t.me/{bot_u}?start=promo'}]
     ]}
 
@@ -3187,7 +3208,8 @@ def show_admin_panel(cfg, chat_id, user_id, msg_id=None):
          {'text': '📝 Тексты', 'callback_data': 'adm_edit_texts'}],
         [{'text': '⚙️ SSH WS', 'callback_data': 'manage_services'},
          {'text': '⚙️ UDP Custom', 'callback_data': 'adm_udp_soon'},
-         {'text': '⚙️ WhiteDNS', 'callback_data': 'adm_whitedns'}]
+         {'text': '⚙️ WhiteDNS', 'callback_data': 'adm_whitedns'}],
+        [{'text': '🕷 Парсер ключей', 'callback_data': 'adm_parser'}, {'text': '🔀 Каскад', 'callback_data': 'adm_cascade'}]
     ]}
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': keyboard})
@@ -3763,7 +3785,7 @@ def post_to_channel(cfg, chat_id, user_id):
         post_text = f.read().strip().replace('{support}', get_support())
     
     # Убираем визуальный маркер кнопки из текста
-    post_text = post_text.replace('[🎁 Получить тест]', '').strip()
+    post_text = post_text.replace('[💎 Получить VIP-ключ]', '').strip()
     
     # Канал для публикации — первый из channels.txt
     channels = get_channels()
@@ -3776,7 +3798,7 @@ def post_to_channel(cfg, chat_id, user_id):
     bot_username = bot_me.get('result', {}).get('username', '') if bot_me else ''
     keyboard = {
         'inline_keyboard': [
-            [{'text': '🎁 Получить тест', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
+            [{'text': '💎 Получить VIP-ключ', 'url': f'https://t.me/{bot_username}?start=from_channel', 'style': 'success'}]
         ]
     }
     
@@ -3794,7 +3816,7 @@ def post_to_channel(cfg, chat_id, user_id):
         _ch_deeplink = f'https://t.me/{bot_username}?start=ch_{primary_clean}'
         _keyboard_ch = {
             'inline_keyboard': [
-                [{'text': '🎁 Получить тест', 'url': _ch_deeplink, 'style': 'success'}]
+                [{'text': '💎 Получить VIP-ключ', 'url': _ch_deeplink, 'style': 'success'}]
             ]
         }
         
@@ -5131,7 +5153,7 @@ def main():
                     # Кнопка из КАНАЛА → popup + выдача в личку
                     if cb_data == 'channel_test':
                         bot_me = tg_request(cfg['BOT_TOKEN'], 'getMe')
-                        bot_username = bot_me.get('result', {}).get('username', 'ArsenVipKeysBot') if bot_me else 'ArsenVipKeysBot'
+                        bot_username = bot_me.get('result', {}).get('username', 'ArsenDarkBot') if bot_me else 'ArsenDarkBot'
                         popup_text = '✅ Запрос принят!\n\n📱 Открой @' + bot_username + ' — там твой ключ или кнопка «Подписаться»'
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {
                             'callback_query_id': cb['id'],
@@ -5279,6 +5301,161 @@ def main():
                             import subprocess
                             subprocess.run(['sed', '-i', f's/^EMOJI=.*/EMOJI={emj}/', '/etc/UDPCustom/reactions.conf'])
                             handle_reactions_menu(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'adm_cascade':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        import sys as _sys
+                        if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                        import cascade_manager as _cm
+                        c_cfg, c_rows = _cm.status_all()
+                        sub_u = c_cfg.get('sub_url') or 'не задана'
+                        short_u = (sub_u[:34] + '...') if len(sub_u) > 37 else sub_u
+                        lines = [
+                            "🔀 <b>УПРАВЛЕНИЕ КАСКАДОМ (VLESS leastLoad)</b>",
+                            "━━━━━━━━━━━━━━━━━━━━",
+                            f"🔗 <b>Подписка:</b> <code>{short_u}</code>",
+                            f"⚡ <b>Режим:</b> SSH WS + Trojan WS → Топ-{c_cfg.get('top_n', 12)}",
+                            "",
+                            "<b>Статус нод:</b>"
+                        ]
+                        kb_rows = []
+                        _cc_flags = {
+                            "DE": "🇩🇪 DE", "FI": "🇫🇮 FI", "NL": "🇳🇱 NL",
+                            "PL": "🇵🇱 PL", "GB": "🇬🇧 GB", "US": "🇺🇸 US",
+                            "FR": "🇫🇷 FR", "SE": "🇸🇪 SE", "LV": "🇱🇻 LV", "EE": "🇪🇪 EE"
+                        }
+                        for r in c_rows:
+                            clean_name = r['name'].replace('_', ' ').strip()
+                            if r['cascade']:
+                                raw_loc = str(r.get('active_out') or 'auto').upper()
+                                loc_badge = _cc_flags.get(raw_loc, raw_loc)
+                                lines.append(f"🟢 <b>{clean_name}</b> — пул: <b>{r['pool']}</b>, локация: <b>{loc_badge}</b>")
+                                kb_rows.append([{'text': f"🔴 Выключить: {clean_name}", 'callback_data': f"adm_casc_off:{r['ip']}"}])
+                            else:
+                                st_ico = "⚪" if r['online'] else "🔸"
+                                lines.append(f"{st_ico} <b>{clean_name}</b> — прямой выход")
+                                kb_rows.append([{'text': f"🚀 Включить: {clean_name}", 'callback_data': f"adm_casc_on:{r['ip']}"}])
+                        kb_rows.append([
+                            {'text': '🔗 Ссылка подписки', 'callback_data': 'adm_casc_url'},
+                            {'text': '🔄 Обновить пул', 'callback_data': 'adm_casc_sync'}
+                        ])
+                        kb_rows.append([{'text': '⬅️ Назад', 'callback_data': 'adm_main'}])
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': "\n".join(lines),
+                            'parse_mode': 'HTML',
+                            'reply_markup': {'inline_keyboard': kb_rows}
+                        })
+                        continue
+
+                    elif cb_data.startswith('adm_casc_on:'):
+                        _tip = cb_data.split(':', 1)[1]
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Настраиваю {_tip}...'})
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], f"⏳ <b>Настраиваю каскад на {_tip}...</b>\nПроверка ключей и запуск балансировщика займёт 10–20 секунд.", parse_mode='HTML')
+                        import threading as _th, sys as _sys
+                        def _w_on(_chat, _ip):
+                            try:
+                                if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                                import cascade_manager as _cm
+                                _, msg = _cm.enable_node(_ip)
+                                send_message(cfg['BOT_TOKEN'], _chat, msg, parse_mode='HTML')
+                            except Exception as _e:
+                                send_message(cfg['BOT_TOKEN'], _chat, f"❌ Сбой задачи для {_ip}: {_e}")
+                        _th.Thread(target=_w_on, args=(cb['message']['chat']['id'], _tip), daemon=True).start()
+                        continue
+
+                    elif cb_data.startswith('adm_casc_off:'):
+                        _tip = cb_data.split(':', 1)[1]
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Отключаю {_tip}...'})
+                        import sys as _sys
+                        if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                        import cascade_manager as _cm
+                        _, msg = _cm.disable_node(_tip)
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], msg, parse_mode='HTML')
+                        continue
+
+                    elif cb_data == 'adm_casc_sync':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'Обновляю пул...'})
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], "🔄 <b>Обновляю пул VLESS-серверов на всех активных нодах...</b>", parse_mode='HTML')
+                        import threading as _th, sys as _sys
+                        def _w_sync(_chat):
+                            try:
+                                if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                                import cascade_manager as _cm
+                                res = _cm.sync_all()
+                                send_message(cfg['BOT_TOKEN'], _chat, f"📊 <b>Результат обновления каскада:</b>\n\n{res}", parse_mode='HTML')
+                            except Exception as _e:
+                                send_message(cfg['BOT_TOKEN'], _chat, f"❌ Сбой обновления пула: {_e}")
+                        _th.Thread(target=_w_sync, args=(cb['message']['chat']['id'],), daemon=True).start()
+                        continue
+
+                    elif cb_data == 'adm_casc_url':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        from bot_modules import db as _db
+                        _db.set_pending(cb_user_id, 'cascade_set_url')
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_cascade'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': "🔗 <b>Отправь новую ссылку на подписку с VLESS-ключами</b> (Google Drive или обычный URL подписки):",
+                            'parse_mode': 'HTML',
+                            'reply_markup': kb
+                        })
+                        continue
+
+                    elif cb_data == 'adm_parser':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        NL = chr(10)
+                        text = NL.join([
+                            "🕷 <b>УПРАВЛЕНИЕ ПАРСЕРОМ</b>",
+                            "━━━━━━━━━━━━━━━━━━━━",
+                            "",
+                            "Здесь ты можешь запустить сбор ключей",
+                            "или добавить новый канал-донор.",
+                        ])
+                        kb = {'inline_keyboard': [
+                            [{'text': '🚀 Запустить парсер сейчас', 'callback_data': 'adm_run_parser'}],
+                            [{'text': '📢 Добавить канал', 'callback_data': 'adm_add_channel'}],
+                            [{'text': '📋 Список каналов', 'callback_data': 'adm_list_channels'}],
+                            [{'text': '⬅️ Назад', 'callback_data': 'adm_main'}]
+                        ]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
+                    elif cb_data == 'adm_run_parser':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'Запускаю парсер...'})
+                        import subprocess
+                        subprocess.Popen(["/usr/bin/python3", "-u", "/root/process_keys.py"], cwd="/root", stdin=subprocess.DEVNULL, stdout=open("/var/log/vpn-parser.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+                        send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], "🚀 <b>Парсер запущен в фоновом режиме!</b>\nКлючи придут тебе в личку в течение пары минут.")
+                        continue
+
+                    elif cb_data == 'adm_list_channels':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        channels_file = "/etc/UDPCustom/donor_channels.txt"
+                        channels = []
+                        if os.path.exists(channels_file):
+                            with open(channels_file, 'r') as f:
+                                channels = [line.strip() for line in f if line.strip()]
+                        
+                        text = "📋 <b>Список каналов-доноров:</b>\n\n"
+                        if not channels:
+                            text += "Список пуст."
+                        else:
+                            for ch in channels:
+                                text += f"• <code>{ch}</code>\n"
+                                
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
+                    elif cb_data == 'adm_add_channel':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        from bot_modules import db as _db
+                        _db.set_pending(cb_user_id, 'add_channel_parser')
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_parser'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': 'Отправь мне ссылку на канал (например, <code>@channel_name</code> или <code>https://t.me/+invite</code>):', 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
                     elif cb_data == 'admin_stats':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         handle_stats(cfg, cb['message']['chat']['id'], cb_user_id, 'main', cb['message']['message_id'])
@@ -5550,11 +5727,23 @@ def main():
                             if s['name'] == srv_name:
                                 servers.pop(i)
                                 break
-                        import sqlite3
-                        db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=15.0)
-                        db.execute('DELETE FROM whitedns_servers WHERE name=?', (srv_name,))
-                        db.commit()
-                        db.close()
+                        import sqlite3, time
+                        for _attempt in range(5):
+                            try:
+                                db = sqlite3.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+                                db.execute('PRAGMA busy_timeout=30000')
+                                db.execute('DELETE FROM whitedns_servers WHERE name=?', (srv_name,))
+                                db.commit()
+                                db.close()
+                                break
+                            except sqlite3.OperationalError as _e:
+                                try:
+                                    db.close()
+                                except Exception:
+                                    pass
+                                if _attempt == 4:
+                                    raise
+                                time.sleep(0.5)
                         show_wd_manage_servers(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
                         continue
                     elif cb_data.startswith('wd_srv_edit_'):
@@ -5655,7 +5844,9 @@ def main():
                             f"Выбери действие 👇"
                         )
                         keyboard = {'inline_keyboard': [
-                            [{'text': '📤 Опубликовать сейчас', 'callback_data': 'post_now'}],
+                            [{'text': '💎 Опубликовать VIP-пост', 'callback_data': 'post_now'}],
+                            [{'text': '⚡ Опубликовать тест-пост', 'callback_data': 'post_test_now'}],
+                            [{'text': '🔍 Запустить парсер', 'callback_data': 'run_parser_now'}],
                             [
                                 {'text': '▶️ Включить', 'callback_data': 'autopost_on'},
                                 {'text': '⏸️ Выключить', 'callback_data': 'autopost_off'}
@@ -5664,14 +5855,32 @@ def main():
                                 {'text': '⏰ Каждые 6ч', 'callback_data': 'autopost_6'},
                                 {'text': '⏰ Каждые 12ч', 'callback_data': 'autopost_12'}
                             ],
-                            [{'text': '📅 Настроить время', 'callback_data': 'autopost_time'}],
-                            [{'text': '🔄 Обновить', 'callback_data': 'admin_post'}],
                             [{'text': '🏠 В админ-панель', 'callback_data': 'adm_main'}]
                         ]}
                         smart_send(cfg['BOT_TOKEN'], cb['message']['chat']['id'], text, reply_markup=keyboard, parse_mode='HTML')
                     elif cb_data == 'post_now':
-                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '💎 Публикую VIP-пост...'})
                         post_to_channel(cfg, cb['message']['chat']['id'], cb_user_id)
+                    elif cb_data == 'post_test_now':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '⚡ Запускаю тест-пост...'})
+                        _chat_id = cb['message']['chat']['id']
+                        def _bg_test_post(_cid=_chat_id, _tok=cfg['BOT_TOKEN']):
+                            import subprocess as _sp
+                            smart_send(_tok, _cid, "⏳ Проверяю скорость ключей из очереди и публикую тест-пост в каналы...", parse_mode='HTML')
+                            res = _sp.run(["/usr/bin/python3", "/usr/local/bin/sponsor-dark-autopost.py"], capture_output=True, text=True)
+                            out = (res.stdout or res.stderr or "Готово").strip()[-1500:]
+                            smart_send(_tok, _cid, f"✅ <b>Тест-пост завершён:</b>\n<pre>{out}</pre>", parse_mode='HTML')
+                        import threading as _th; _th.Thread(target=_bg_test_post, daemon=True).start()
+                    elif cb_data == 'run_parser_now':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '🔍 Запускаю парсер...'})
+                        _chat_id = cb['message']['chat']['id']
+                        def _bg_parser(_cid=_chat_id, _tok=cfg['BOT_TOKEN']):
+                            import subprocess as _sp
+                            smart_send(_tok, _cid, "⏳ Запущен парсер доноров. Свежие файлы придут в личку по завершении...", parse_mode='HTML')
+                            res = _sp.run(["/usr/bin/python3", "/root/process_keys.py"], capture_output=True, text=True)
+                            out = (res.stdout or res.stderr or "Готово").strip()[-1500:]
+                            smart_send(_tok, _cid, f"✅ <b>Парсер завершил работу:</b>\n<pre>{out}</pre>", parse_mode='HTML')
+                        import threading as _th; _th.Thread(target=_bg_parser, daemon=True).start()
                     elif cb_data == 'autopost_on':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': '✅ Включено'})
                         handle_autopost(cfg, cb['message']['chat']['id'], cb_user_id, 'on')
@@ -6829,6 +7038,29 @@ def main():
                         'parse_mode': 'HTML',
                         'reply_markup': kb_ok
                     })
+                    continue
+
+                if pending == 'cascade_set_url' and text and not text.startswith('/'):
+                    _db.clear_pending(user_id)
+                    new_u = text.strip()
+                    if not (new_u.startswith('http://') or new_u.startswith('https://')):
+                        send_message(cfg['BOT_TOKEN'], chat_id, "❌ Ссылка должна начинаться с <code>http://</code> или <code>https://</code>", parse_mode='HTML')
+                        continue
+                    import sys as _sys
+                    if '/usr/local/sbin' not in _sys.path: _sys.path.insert(0, '/usr/local/sbin')
+                    import cascade_manager as _cm
+                    c_cfg = _cm.load_cfg()
+                    c_cfg['sub_url'] = new_u
+                    _cm.save_cfg(c_cfg)
+                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ <b>Ссылка подписки каскада сохранена!</b>\n<code>{new_u}</code>\n\nНажми «🔄 Обновить пул» в меню каскада, чтобы применить её на нодах.", parse_mode='HTML')
+                    continue
+
+                if pending == 'add_channel_parser' and text and not text.startswith('/'):
+                    _db.clear_pending(user_id)
+                    channels_file = "/etc/UDPCustom/donor_channels.txt"
+                    with open(channels_file, 'a') as f:
+                        f.write(text.strip() + "\n")
+                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ Канал <code>{text.strip()}</code> успешно добавлен в список!", parse_mode='HTML')
                     continue
 
                 if pending and pending.startswith('crypto_amount:') and text and not text.startswith('/'):

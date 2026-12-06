@@ -227,7 +227,7 @@ def handle_message(cfg, msg, token, admin_id):
         return
         
     if text in ('🤖 Бот', '🤖 Основной бот'):
-        main_bot = cfg.get('MAIN_BOT', 'ArsenVipKeysBot')
+        main_bot = cfg.get('MAIN_BOT', 'ArsenDarkBot')
         send(token, chat_id, f'🤖 <b>Основной бот:</b> @{main_bot}\n👉 https://t.me/{main_bot}', parse_mode='HTML')
         return
         
@@ -258,9 +258,15 @@ def handle_message(cfg, msg, token, admin_id):
             sdb.add_message(_tid, user_id, _client_id, text, is_admin=1)
             try:
                 send(token, _client_id, text)
-            except: pass
-            # Просто тишина — как в обычном чате
-            pass
+            except Exception:
+                pass
+            _pmid = PENDING_REPLY_PROMPTS.pop(user_id, None)
+            if _pmid:
+                try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': _pmid})
+                except Exception: pass
+            try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': msg['message_id']})
+            except Exception: pass
+            refresh_admin_ticket_card(cfg, _tid, move_to_bottom=False)
         return
 
     # Сохраняем юзера
@@ -299,6 +305,9 @@ def handle_message(cfg, msg, token, admin_id):
                     send(token, client_id, text)
                     # Логируем
                     sdb.add_message(ticket_id, user_id, client_id, text, is_admin=1)
+                    try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': msg['message_id']})
+                    except Exception: pass
+                    refresh_admin_ticket_card(cfg, ticket_id, move_to_bottom=False)
                     # Включаем серию — следующие сообщения тоже уйдут
                     PENDING_TICKET_REPLY[user_id] = ticket_id
                     return
@@ -370,7 +379,7 @@ def handle_message(cfg, msg, token, admin_id):
                             continue
                     if model is None:
                         model = genai.GenerativeModel('gemini-3.8-flash')
-                    _main_bot = cfg.get('MAIN_BOT', 'ArsenVipKeysBot')
+                    _main_bot = cfg.get('MAIN_BOT', 'ArsenDarkBot')
                     prompt = f"""Ты — умный и вежливый ИИ-помощник техподдержки VPN сервиса.
 Отвечай кратко, дружелюбно и по делу.
 Твои знания:
@@ -456,22 +465,20 @@ def handle_message(cfg, msg, token, admin_id):
         ticket_id = sdb.create_ticket(user_id, text)
         sdb.add_message(ticket_id, user_id, admin_id, text, is_admin=0)
         forward_to_admin(cfg, ticket_id, user_id, first_name, username, text, is_followup=False)
-        NL = chr(10)
-        out = NL.join([
-            '✅ <b>Ваш вопрос передан в поддержку!</b>',
-            '',
-            '⏳ Обычно отвечаем в течение 1-2 часов.',
-            'Вы можете написать еще, текст тоже уйдет админу.',
-            '',
-            f'🎫 Тикет: #{ticket_id}'
-        ])
-        send(token, chat_id, out, parse_mode='HTML')
+        try:
+            tg(token, 'setMessageReaction', {
+                'chat_id': chat_id,
+                'message_id': msg['message_id'],
+                'reaction': [{'type': 'emoji', 'emoji': '👀'}]
+            })
+        except Exception:
+            pass
 
 
 def show_help(cfg, chat_id):
     """Экран /help"""
     token = cfg['BOT_TOKEN']
-    main_bot = cfg.get('MAIN_BOT', 'ArsenVipKeysBot')
+    main_bot = cfg.get('MAIN_BOT', 'ArsenDarkBot')
     NL = chr(10)
     text = NL.join([
         '❓ <b>КАК ПОЛЬЗОВАТЬСЯ БОТОМ</b>',
@@ -540,25 +547,78 @@ def welcome_client(cfg, chat_id, first_name):
         LAST_MENU_MSGS.setdefault(chat_id, []).append(rw['result']['message_id'])
 
 
-def forward_to_admin(cfg, ticket_id, user_id, first_name, username, text, is_followup=False):
-    """Пересылает тикет админу"""
+
+TICKET_CARD_MSGS = {}
+PENDING_REPLY_PROMPTS = {}
+
+def _esc_html(s):
+    return (str(s or '')).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
+
+def render_unified_ticket(ticket_id, user_id, first_name, username, is_open=True):
+    safe_name = _esc_html(first_name or 'Клиент')
+    tag = f" (@{_esc_html(username)})" if username else ""
+    if not is_open:
+        return f"✅ <b>Тикет #{ticket_id}</b> ({safe_name}{tag}) — <i>закрыт</i>"
+    msgs = sdb.query("SELECT * FROM messages WHERE ticket_id=? ORDER BY created_at ASC", (int(ticket_id),)) or []
+    if len(msgs) > 18:
+        msgs = msgs[-18:]
+        lines = ["<i>... ранние сообщения скрыты ...</i>"]
+    else:
+        lines = []
+    for m in msgs:
+        ts = time.strftime('%d.%m %H:%M', time.gmtime(m['created_at'] + 5 * 3600))
+        who = '👨‍💼 Вы' if m['is_admin'] else '👤 Клиент'
+        txt = _esc_html(m['text'] or '')
+        lines.append(f"<b>{ts} {who}:</b> {txt}")
+    body = "\n".join(lines) if lines else "<i>Нет сообщений</i>"
+    return (
+        f"🎫 <b>Тикет #{ticket_id}</b> | 🟢 Открыт\n"
+        f"👤 <b>{safe_name}</b>{tag} · <code>{user_id}</code>\n"
+        f"─────────────────\n"
+        f"{body}\n"
+        f"─────────────────\n"
+        f"↩️ <i>Нажмите «Ответить» ниже или сделайте Reply на карточку.</i>"
+    )
+
+def refresh_admin_ticket_card(cfg, ticket_id, move_to_bottom=False):
     token = cfg['BOT_TOKEN']
     admin_id = cfg.get('ADMIN_ID', '')
-    NL = chr(10)
-    _un = ('@' + username) if username else '—'
-    if is_followup:
-        header = f'👤 <b>{first_name or "Клиент"}</b> · #{ticket_id}'
-    else:
-        header = f'🆕 <b>{first_name or "Клиент"}</b> · тикет #{ticket_id}'
-    out = NL.join([
-        header,
-        f'📧 TG: {_un}',
-        f'🆔 ID: <code>{user_id}</code>',
-        '',
-        text
-    ])
-    kb = {'inline_keyboard': [[{'text': '💬 Ответить', 'callback_data': f'adm_reply:{ticket_id}:{user_id}'}]]}
-    send(token, admin_id, out, reply_markup=kb)
+    tk = sdb.get_ticket(ticket_id)
+    if not tk:
+        return
+    uid = tk['user_id']
+    u = sdb.get_user(uid) or {}
+    text = render_unified_ticket(ticket_id, uid, u.get('first_name'), u.get('username'), is_open=(tk['status'] == 'open'))
+    kb = {'inline_keyboard': [[
+        {'text': '💬 Ответить', 'callback_data': f'adm_reply:{ticket_id}:{uid}'},
+        {'text': '🔒 Закрыть тикет', 'callback_data': f'adm_quick_close:{ticket_id}'}
+    ]]} if tk['status'] == 'open' else {'inline_keyboard': []}
+
+    old_mid = TICKET_CARD_MSGS.get(int(ticket_id))
+    if not move_to_bottom and old_mid:
+        res = tg(token, 'editMessageText', {
+            'chat_id': admin_id,
+            'message_id': old_mid,
+            'text': text,
+            'parse_mode': 'HTML',
+            'reply_markup': kb
+        })
+        if res and res.get('ok'):
+            return
+
+    if old_mid:
+        try:
+            tg(token, 'deleteMessage', {'chat_id': admin_id, 'message_id': old_mid})
+        except Exception:
+            pass
+
+    sent = send(token, admin_id, text, reply_markup=kb)
+    if sent and sent.get('ok'):
+        TICKET_CARD_MSGS[int(ticket_id)] = sent['result']['message_id']
+
+def forward_to_admin(cfg, ticket_id, user_id, first_name, username, text, is_followup=False):
+    """Обновляет или присылает единую карточку тикета админу"""
+    refresh_admin_ticket_card(cfg, ticket_id, move_to_bottom=True)
 
 
 def show_admin_menu(cfg, chat_id):
@@ -621,7 +681,31 @@ def handle_callback(cfg, cb, token, admin_id):
                     except: pass
                 LAST_MENU_MSGS[chat_id] = []
 
-            send(token, chat_id, f'✍️ <b>Режим ответа (Тикет #{_tid})</b>\n\nНапиши текст ответа. Он сразу улетит клиенту.\nДля выхода напиши /cancel.', parse_mode='HTML')
+            _pr = send(token, chat_id, f'✍️ <b>Режим ответа (Тикет #{_tid})</b>\n\nНапиши текст ответа (или /cancel для выхода):', parse_mode='HTML')
+            if _pr and _pr.get('ok'):
+                PENDING_REPLY_PROMPTS[user_id] = _pr['result']['message_id']
+        return
+
+    if data.startswith('adm_quick_close:'):
+        _tid = int(data.split(':', 1)[1])
+        _tk = sdb.get_ticket(_tid)
+        if _tk:
+            sdb.close_ticket(_tid)
+            if PENDING_TICKET_REPLY.get(user_id) == _tid:
+                PENDING_TICKET_REPLY.pop(user_id, None)
+            _pmid = PENDING_REPLY_PROMPTS.pop(user_id, None)
+            if _pmid:
+                try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': _pmid})
+                except Exception: pass
+            try:
+                send(token, _tk['user_id'], f'✅ <b>Тикет #{_tid} закрыт</b>\n\nСпасибо за обращение! Если возникнут вопросы — просто напишите снова.', parse_mode='HTML')
+            except Exception:
+                pass
+            u = sdb.get_user(_tk['user_id']) or {}
+            closed_txt = render_unified_ticket(_tid, _tk['user_id'], u.get('first_name'), u.get('username'), is_open=False)
+            tg(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': closed_txt, 'parse_mode': 'HTML'})
+            TICKET_CARD_MSGS.pop(_tid, None)
+        tg(token, 'answerCallbackQuery', {'callback_query_id': cb_id, 'text': f'🔒 Тикет #{_tid} закрыт'})
         return
 
 

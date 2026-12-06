@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import os
 import sqlite3
 import uuid
 import json
@@ -8,47 +9,51 @@ import urllib.parse
 
 DB_PATH = '/etc/UDPCustom/vpn.db'
 XRAY_CONFIG = '/usr/local/etc/xray/config.json'
+PROXIES_FILE = '/etc/UDPCustom/proxies.txt'
 WS_PATH = "/trojan-ws"
 
 def get_cf_settings():
-    """Читает актуальные настройки из БД и возвращает список прокси"""
-    cf_list = ["104.18.0.3:443"]
+    """Читает актуальные прокси из /etc/UDPCustom/proxies.txt или settings.TLS_PROXY"""
+    cf_list = []
     sni = "ruzone27.shop"
     settings = {}
     try:
-        import sqlite3
-        conn = sqlite3.connect('/etc/UDPCustom/vpn.db')
-        cursor = conn.cursor()
-        for k, v in cursor.execute("SELECT key, value FROM settings").fetchall():
+        conn = sqlite3.connect(DB_PATH, timeout=30.0)
+        for k, v in conn.execute("SELECT key, value FROM settings").fetchall():
             settings[k] = v
         conn.close()
-    except:
+    except Exception:
         pass
 
-    if 'TLS_PROXY' in settings and settings['TLS_PROXY']:
-        _raw = settings['TLS_PROXY'].strip().split(chr(10))
-        _parsed = []
-        for p in _raw:
+    file_lines = []
+    if os.path.exists(PROXIES_FILE):
+        try:
+            with open(PROXIES_FILE, encoding="utf-8") as f:
+                file_lines = f.read().splitlines()
+        except Exception:
+            pass
+
+    for src in (file_lines, settings.get('TLS_PROXY', '').splitlines()):
+        for p in src:
             p = p.strip()
-            if p:
+            if p and not p.startswith('#'):
                 if ':' not in p:
                     p = f"{p}:443"
-                _parsed.append(p)
-        if _parsed:
-            cf_list = _parsed
+                if p not in cf_list:
+                    cf_list.append(p)
+        if cf_list:
+            break
 
-    if 'TLS_SNI' in settings:
-        sni = settings['TLS_SNI']
+    if not cf_list:
+        cf_list = ["104.18.0.3:443"]
+
+    if settings.get('TLS_SNI'):
+        sni = settings['TLS_SNI'].strip()
 
     return cf_list, sni
 
 def get_trojan_link(login, node_selector="master"):
-    """
-    Генерирует trojan:// ссылку для VIP-юзера.
-    node_selector: "master" | N (порядковый номер) | host | подстрока имени
-    Если node_selector != master — авто-push пароля через xray-push-password.sh
-    """
-    db = sqlite3.connect(DB_PATH)
+    db = sqlite3.connect(DB_PATH, timeout=30.0)
     cursor = db.cursor()
 
     row = cursor.execute("SELECT trojan_password FROM vip_keys WHERE login=?", (login,)).fetchone()
@@ -84,7 +89,7 @@ def get_trojan_link(login, node_selector="master"):
         node_host = chosen[3] or chosen[2] or "de.ruzone27.shop"
         if chosen[5] != 1:
             need_push = True
-            push_target = chosen[4]   # IP — однозначный идентификатор
+            push_target = chosen[4]
     db.close()
 
     if need_push and push_target:
@@ -114,19 +119,10 @@ def get_trojan_link(login, node_selector="master"):
     cf_list, sni = get_cf_settings()
     cf_ip = cf_list[0]
     remark = urllib.parse.quote(f"VIP {login}")
-    link = f"trojan://{password}@{cf_ip}?security=tls&type=ws&path={WS_PATH}&host={node_host}&sni={sni}#{remark}"
-    return link
+    return f"trojan://{password}@{cf_ip}?security=tls&type=ws&path={WS_PATH}&host={node_host}&sni={sni}#{remark}"
 
 def get_all_trojan_links(login):
-    """
-    Генерирует trojan:// ссылки для ВСЕХ активных нод (мастер + ноды).
-    Авто-push пароля на каждую ноду. Возвращает многострочный результат.
-    """
-    import sqlite3
-    import urllib.parse
-    import subprocess
-
-    db = sqlite3.connect('/etc/UDPCustom/vpn.db')
+    db = sqlite3.connect(DB_PATH, timeout=30.0)
     db.row_factory = sqlite3.Row
     row = db.execute("SELECT * FROM vip_keys WHERE login=?", (login,)).fetchone()
     if not row:
@@ -146,14 +142,14 @@ def get_all_trojan_links(login):
 
     cf_list, sni = get_cf_settings()
     links = []
-    for idx, r in enumerate(rows):
+    for r in rows:
         _id, name, host, tls_host, ip, is_master = r
         node_host = tls_host or host or "de.ruzone27.shop"
-        remark = urllib.parse.quote(f"VIP {login} · {name}")
-        
-        cf_ip = cf_list[idx % len(cf_list)]
-        link = f"trojan://{password}@{cf_ip}?security=tls&type=ws&path={WS_PATH}&host={node_host}&sni={sni}#{remark}"
-        links.append(link)
+        for cf_ip in cf_list:
+            px_label = cf_ip.split(':')[0]
+            remark = urllib.parse.quote(f"VIP {login} · {name} [{px_label}]")
+            link = f"trojan://{password}@{cf_ip}?security=tls&type=ws&path={WS_PATH}&host={node_host}&sni={sni}#{remark}"
+            links.append(link)
 
     return "\n".join(links)
 

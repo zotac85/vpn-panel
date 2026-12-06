@@ -155,7 +155,7 @@ def tg_send_document(token, chat_id, file_path, filename, caption):
 
     kb_json = json.dumps({
         "inline_keyboard": [[
-            {"text": "💎 Получить VIP-ключ", "url": "https://t.me/ArsenVipKeysBot?start=from_channel", "style": "success"}
+            {"text": "💎 Получить VIP-ключ", "url": "https://t.me/ArsenDarkBot?start=from_channel", "style": "success"}
         ]]
     }, ensure_ascii=False)
 
