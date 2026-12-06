@@ -6598,6 +6598,13 @@ def main():
                     try:
                         with open(PAYLOAD_FILE, 'w') as _f:
                             _f.write(_txt + chr(10) if _txt else '')
+                        import sqlite3 as _sq
+                        _sdb = _sq.connect('/etc/UDPCustom/vpn.db', timeout=30.0)
+                        _mrow = _sdb.execute("SELECT value FROM settings WHERE key='MODE'").fetchone()
+                        _pkey = 'TLS_PAYLOAD' if (_mrow and _mrow[0] == 'TLS') else 'WS_PAYLOAD'
+                        _sdb.execute("INSERT OR REPLACE INTO settings(key, value) VALUES(?, ?)", (_pkey, _txt))
+                        _sdb.commit()
+                        _sdb.close()
                     except Exception as _e:
                         log.error(f'payload_edit: {_e}')
                     NLx = chr(10)
