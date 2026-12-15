@@ -632,11 +632,10 @@ def handle_start(cfg, chat_id, user_id, first_name, force_verified=None):
                 folder_url = (_rf[0] if _rf else "").strip()
             except Exception:
                 folder_url = ""
-            if folder_url:
+            if folder_url and len(not_sub) > 1:
                 keyboard['inline_keyboard'].append([{'text': '📁 Подписаться на все каналы сразу', 'url': folder_url}])
-            else:
-                for ch in not_sub:
-                    keyboard['inline_keyboard'].append([{'text': f'📢 @{ch}', 'url': f'https://t.me/{ch}'}])
+            for ch in not_sub[:6]:
+                keyboard['inline_keyboard'].append([{'text': f'📢 Подписаться: @{ch}', 'url': f'https://t.me/{ch}'}])
             keyboard['inline_keyboard'].append([{'text': '✅ Я подписался → Проверить', 'callback_data': 'check_verified'}])
     
         elif verified:
@@ -2711,8 +2710,8 @@ def handle_channels(cfg, chat_id, user_id, msg_id=None):
         text = NL.join(lines_txt)
 
     kb = {'inline_keyboard': [
-        [{'text': '➕ Добавить канал', 'callback_data': 'adm_ch_add'}],
-        [{'text': '🗑 Удалить канал', 'callback_data': 'adm_ch_del'}],
+        [{'text': '➕ Добавить канал', 'callback_data': 'adm_ch_add'}, {'text': '🗑 Удалить канал', 'callback_data': 'adm_ch_del'}],
+        [{'text': '📁 Ссылка на папку', 'callback_data': 'adm_ch_folder'}],
         [{'text': '🏠 В админ-панель', 'callback_data': 'adm_main'}]
     ]}
     if msg_id:
@@ -4474,6 +4473,14 @@ def _sync_proxies_to_db():
         conn.commit()
         conn.close()
         log.info(f"Synced {len(ips)} proxies to DB")
+        try:
+            subprocess.Popen(
+                ['/usr/bin/python3', '/usr/local/bin/bot_modules/gdrive_update_all.py'],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            log.info("Triggered background gdrive_update_all.py after proxy sync")
+        except Exception as _ge:
+            log.error(f"Failed to trigger gdrive_update_all.py: {_ge}")
     except Exception as e:
         log.error(f"Failed to sync proxies to DB: {e}")
 
@@ -4663,12 +4670,16 @@ def handle_proxies(cfg, chat_id, user_id, msg_id=None):
             lines.append('<b>' + str(i) + '.</b> <code>' + ip + '</code>')
     else:
         lines = ['🔒 <b>ПРОКСИ</b>', '━━━━━━━━━━━━━━━━━━━━', '', '❌ Список пуст']
-    lines += ['', '━━━━━━━━━━━━━━━━━━━━', '<i>Отправка заменяет весь список</i>']
+    lines += ['', '━━━━━━━━━━━━━━━━━━━━', '<i>Выберите действие:</i>']
     text = NL.join(lines)
-    kb = {'inline_keyboard': [
-        [{'text': '✏️ Редактировать список', 'callback_data': 'manage_proxies_edit'}],
-        [{'text': '⬅️ Назад', 'callback_data': 'manage_services'}]
-    ]}
+    rows = [
+        [{'text': '➕ Добавить прокси', 'callback_data': 'manage_proxies_add'}],
+    ]
+    if ips:
+        rows.append([{'text': '🗑 Удалить прокси', 'callback_data': 'manage_proxies_del'}])
+    rows.append([{'text': '✏️ Заменить весь список', 'callback_data': 'manage_proxies_edit'}])
+    rows.append([{'text': '⬅️ Назад', 'callback_data': 'manage_services'}])
+    kb = {'inline_keyboard': rows}
     if msg_id:
         tg_request(token, 'editMessageText', {'chat_id': chat_id, 'message_id': msg_id, 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
     else:
@@ -5415,8 +5426,8 @@ def main():
                         ])
                         kb = {'inline_keyboard': [
                             [{'text': '🚀 Запустить парсер сейчас', 'callback_data': 'adm_run_parser'}],
-                            [{'text': '📢 Добавить канал', 'callback_data': 'adm_add_channel'}],
-                            [{'text': '📋 Список каналов', 'callback_data': 'adm_list_channels'}],
+                            [{'text': '📢 Добавить канал', 'callback_data': 'adm_add_channel'}, {'text': '📋 Каналы', 'callback_data': 'adm_list_channels'}],
+                            [{'text': '➕ Добавить получателя', 'callback_data': 'adm_add_recipient'}, {'text': '👥 Получатели', 'callback_data': 'adm_list_recipients'}],
                             [{'text': '⬅️ Назад', 'callback_data': 'adm_main'}]
                         ]}
                         tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
@@ -5429,23 +5440,21 @@ def main():
                         send_message(cfg['BOT_TOKEN'], cb['message']['chat']['id'], "🚀 <b>Парсер запущен в фоновом режиме!</b>\nКлючи придут тебе в личку в течение пары минут.")
                         continue
 
-                    elif cb_data == 'adm_list_channels':
-                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
-                        channels_file = "/etc/UDPCustom/donor_channels.txt"
-                        channels = []
-                        if os.path.exists(channels_file):
-                            with open(channels_file, 'r') as f:
-                                channels = [line.strip() for line in f if line.strip()]
-                        
-                        text = "📋 <b>Список каналов-доноров:</b>\n\n"
-                        if not channels:
-                            text += "Список пуст."
+                    elif cb_data == 'adm_list_channels' or cb_data.startswith('adm_del_ch:'):
+                        cf = '/etc/UDPCustom/donor_channels.txt'
+                        chs = [l.strip() for l in open(cf, encoding='utf-8') if l.strip()] if os.path.exists(cf) else []
+                        if cb_data.startswith('adm_del_ch:'):
+                            idx = int(cb_data.split(':', 1)[1])
+                            rem = chs.pop(idx) if 0 <= idx < len(chs) else ''
+                            open(cf, 'w', encoding='utf-8').write(chr(10).join(chs) + (chr(10) if chs else ''))
+                            tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Удалён: {rem}'})
                         else:
-                            for ch in channels:
-                                text += f"• <code>{ch}</code>\n"
-                                
-                        kb = {'inline_keyboard': [[{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}]]}
-                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': kb})
+                            tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        NL = chr(10)
+                        txt = f'📋 <b>Каналы-доноры ({len(chs)}):</b>' + NL + NL + ('Список пуст.' if not chs else ''.join(f'{i+1}. <code>{c}</code>' + NL for i, c in enumerate(chs)))
+                        rows = [[{'text': f'❌ {c[:24]}', 'callback_data': f'adm_del_ch:{i}'}] for i, c in enumerate(chs)]
+                        rows += [[{'text': '📢 Добавить канал', 'callback_data': 'adm_add_channel'}], [{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}]]
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': txt, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': rows}})
                         continue
 
                     elif cb_data == 'adm_add_channel':
@@ -5454,6 +5463,57 @@ def main():
                         _db.set_pending(cb_user_id, 'add_channel_parser')
                         kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_parser'}]]}
                         tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': 'Отправь мне ссылку на канал (например, <code>@channel_name</code> или <code>https://t.me/+invite</code>):', 'parse_mode': 'HTML', 'reply_markup': kb})
+                        continue
+
+                    elif cb_data == 'adm_list_recipients':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        rec_file = "/etc/UDPCustom/parser_recipients.txt"
+                        recs = []
+                        if os.path.exists(rec_file):
+                            with open(rec_file, 'r') as f:
+                                recs = [line.strip() for line in f if line.strip()]
+                        text = "👥 <b>Получатели ключей парсера:</b>\n\n"
+                        rows = []
+                        if not recs:
+                            text += "Список пуст."
+                        else:
+                            for r_id in recs:
+                                text += f"• <code>{r_id}</code>\n"
+                                rows.append([{'text': f'❌ Удалить {r_id}', 'callback_data': f'adm_del_recipient:{r_id}'}])
+                        rows.append([{'text': '➕ Добавить получателя', 'callback_data': 'adm_add_recipient'}])
+                        rows.append([{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}])
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': rows}})
+                        continue
+
+                    elif cb_data.startswith('adm_del_recipient:'):
+                        del_id = cb_data.split(':', 1)[1].strip()
+                        rec_file = "/etc/UDPCustom/parser_recipients.txt"
+                        if os.path.exists(rec_file):
+                            with open(rec_file, 'r') as f:
+                                recs = [l.strip() for l in f if l.strip() and l.strip() != del_id]
+                            with open(rec_file, 'w') as f:
+                                f.write('\n'.join(recs) + ('\n' if recs else ''))
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Удалён: {del_id}'})
+                        recs = []
+                        if os.path.exists(rec_file):
+                            with open(rec_file, 'r') as f:
+                                recs = [line.strip() for line in f if line.strip()]
+                        text = "👥 <b>Получатели ключей парсера:</b>\n\n"
+                        rows = []
+                        for r_id in recs:
+                            text += f"• <code>{r_id}</code>\n"
+                            rows.append([{'text': f'❌ Удалить {r_id}', 'callback_data': f'adm_del_recipient:{r_id}'}])
+                        rows.append([{'text': '➕ Добавить получателя', 'callback_data': 'adm_add_recipient'}])
+                        rows.append([{'text': '⬅️ Назад', 'callback_data': 'adm_parser'}])
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': text, 'parse_mode': 'HTML', 'reply_markup': {'inline_keyboard': rows}})
+                        continue
+
+                    elif cb_data == 'adm_add_recipient':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        from bot_modules import db as _db
+                        _db.set_pending(cb_user_id, 'add_recipient_parser')
+                        kb = {'inline_keyboard': [[{'text': '⬅️ Отмена', 'callback_data': 'adm_parser'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {'chat_id': cb['message']['chat']['id'], 'message_id': cb['message']['message_id'], 'text': 'Отправь числовой <b>Telegram ID</b> нового получателя (например, <code>123456789</code>):\n\n<i>Важно: получатель должен хотя бы раз нажать /start в этом боте, иначе Telegram не даст отправить ему файлы.</i>', 'parse_mode': 'HTML', 'reply_markup': kb})
                         continue
 
                     elif cb_data == 'admin_stats':
@@ -5975,6 +6035,67 @@ def main():
                         except Exception:
                             pass
                         show_proxies_edit(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
+                    elif cb_data == 'manage_proxies_add':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        try:
+                            from bot_modules import db as _dbpp
+                            _dbpp.set_pending(cb_user_id, 'manage_proxies_add')
+                        except Exception:
+                            pass
+                        _NL = chr(10)
+                        _add_txt = _NL.join([
+                            '➕ <b>ДОБАВИТЬ ПРОКСИ</b>',
+                            '━━━━━━━━━━━━━━━━━━━━',
+                            'Отправьте один или несколько доменов / IP (каждый с новой строки).',
+                            'Они будут добавлены к текущему списку без удаления старых.',
+                        ])
+                        _add_kb = {'inline_keyboard': [[{'text': '❌ Отмена', 'callback_data': 'manage_proxies'}]]}
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': _add_txt, 'parse_mode': 'HTML', 'reply_markup': _add_kb
+                        })
+                    elif cb_data == 'manage_proxies_del':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        _cur_ips = [l.strip() for l in open(PROXIES_FILE) if l.strip()] if os.path.exists(PROXIES_FILE) else []
+                        _del_rows = []
+                        for _idx, _item in enumerate(_cur_ips):
+                            _del_rows.append([{'text': f'❌ {_item}', 'callback_data': f'manage_proxies_rm_{_idx}'}])
+                        _del_rows.append([{'text': '⬅️ Назад', 'callback_data': 'manage_proxies'}])
+                        tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'message_id': cb['message']['message_id'],
+                            'text': '🗑 <b>УДАЛЕНИЕ ПРОКСИ</b>\n━━━━━━━━━━━━━━━━━━━━\nНажмите на прокси, чтобы удалить его:',
+                            'parse_mode': 'HTML',
+                            'reply_markup': {'inline_keyboard': _del_rows}
+                        })
+                    elif cb_data.startswith('manage_proxies_rm_'):
+                        try:
+                            _rm_idx = int(cb_data.split('_')[-1])
+                            _cur_ips = [l.strip() for l in open(PROXIES_FILE) if l.strip()] if os.path.exists(PROXIES_FILE) else []
+                            if 0 <= _rm_idx < len(_cur_ips):
+                                _removed = _cur_ips.pop(_rm_idx)
+                                with open(PROXIES_FILE, 'w') as _f:
+                                    _f.write(chr(10).join(_cur_ips) + (chr(10) if _cur_ips else ''))
+                                _sync_proxies_to_db()
+                                tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Удалено: {_removed}'})
+                            else:
+                                tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': 'Запись не найдена'})
+                        except Exception as _e:
+                            tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id'], 'text': f'Ошибка: {_e}'})
+                        _cur_ips = [l.strip() for l in open(PROXIES_FILE) if l.strip()] if os.path.exists(PROXIES_FILE) else []
+                        if _cur_ips:
+                            _del_rows = [[{'text': f'❌ {_item}', 'callback_data': f'manage_proxies_rm_{_idx}'}] for _idx, _item in enumerate(_cur_ips)]
+                            _del_rows.append([{'text': '⬅️ Назад', 'callback_data': 'manage_proxies'}])
+                            tg_request(cfg['BOT_TOKEN'], 'editMessageText', {
+                                'chat_id': cb['message']['chat']['id'],
+                                'message_id': cb['message']['message_id'],
+                                'text': '🗑 <b>УДАЛЕНИЕ ПРОКСИ</b>\n━━━━━━━━━━━━━━━━━━━━\nНажмите на прокси, чтобы удалить его:',
+                                'parse_mode': 'HTML',
+                                'reply_markup': {'inline_keyboard': _del_rows}
+                            })
+                        else:
+                            handle_proxies(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
                     elif cb_data == 'manage_payload':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         handle_payload(cfg, cb['message']['chat']['id'], cb_user_id, cb['message']['message_id'])
@@ -6023,6 +6144,25 @@ def main():
                     elif cb_data == 'adm_ch_add':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
                         show_add_channel(cfg, cb['message']['chat']['id'], cb_user_id)
+                        continue
+                    elif cb_data == 'adm_ch_folder':
+                        tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
+                        _cur_f = ""
+                        try:
+                            import sqlite3 as _sqf
+                            _c = _sqf.connect("/opt/happ-vpn/subscriptions.db", timeout=10.0)
+                            _r = _c.execute("SELECT value FROM settings WHERE key='sponsor_folder_url'").fetchone()
+                            _c.close()
+                            _cur_f = (_r[0] if _r else "").strip()
+                        except Exception:
+                            pass
+                        PENDING_ACTIONS[cb_user_id] = 'set_sponsor_folder'
+                        tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
+                            'chat_id': cb['message']['chat']['id'],
+                            'text': f"📁 <b>ССЫЛКА НА ПАПКУ СПОНСОРОВ</b>\n━━━━━━━━━━━━━━━━━━━━\n\nТекущая: <code>{_cur_f or 'не задана'}</code>\n\nОтправь ответом новую ссылку <code>https://t.me/addlist/...</code> (или отправь <code>-</code>, чтобы отключить папку):",
+                            'parse_mode': 'HTML',
+                            'reply_markup': {'force_reply': True, 'selective': True}
+                        })
                         continue
                     elif cb_data == 'adm_ch_del':
                         tg_request(cfg['BOT_TOKEN'], 'answerCallbackQuery', {'callback_query_id': cb['id']})
@@ -6554,6 +6694,47 @@ def main():
                     except Exception as _e:
                         log.error(f'domain_notify_edit preview: {_e}')
                     continue
+                if pending == 'manage_proxies_add' and text and not text.startswith('/'):
+                    _db.clear_pending(user_id)
+                    _existing = [l.strip().lower() for l in open(PROXIES_FILE) if l.strip()] if os.path.exists(PROXIES_FILE) else []
+                    _added = []
+                    _skipped = []
+                    for _ln in text.strip().splitlines():
+                        _raw = _ln.strip().split()[0] if _ln.strip() else ''
+                        _ip = _raw.lower().replace('https://', '').replace('http://', '').strip('/')
+                        if _ip and '.' in _ip and all(c.isalnum() or c in '.-:' for c in _ip):
+                            if _ip not in _existing:
+                                _existing.append(_ip)
+                                _added.append(_ip)
+                            else:
+                                _skipped.append(_ip)
+                    _existing = sorted(set(_existing))
+                    try:
+                        with open(PROXIES_FILE, 'w') as _f:
+                            _f.write(chr(10).join(_existing) + (chr(10) if _existing else ''))
+                    except Exception as _e:
+                        log.error(f'proxies_add: {_e}')
+                    _sync_proxies_to_db()
+                    NLx = chr(10)
+                    _lines_msg = [
+                        '✅  <b>ОБРАБОТКА ПРОКСИ</b>',
+                        '━━━━━━━━━━━━━━━━━━━━',
+                        f'➕ Добавлено новых: <b>{len(_added)}</b>',
+                    ]
+                    if _added:
+                        _lines_msg.append('• ' + ', '.join(f'<code>{x}</code>' for x in _added))
+                    if _skipped:
+                        _lines_msg.append(f'⚠️ Уже были в списке: <b>{len(_skipped)}</b> (' + ', '.join(f'<code>{x}</code>' for x in _skipped) + ')')
+                    _lines_msg.append(f'🔒 Всего в списке: <b>{len(_existing)}</b>')
+                    _ok = NLx.join(_lines_msg)
+                    _kb = {'inline_keyboard': [
+                        [{'text': '🔒 К прокси', 'callback_data': 'manage_proxies'}],
+                        [{'text': '🏠 В админ-панель', 'callback_data': 'adm_main'}]
+                    ]}
+                    tg_request(cfg['BOT_TOKEN'], 'sendMessage', {
+                        'chat_id': user_id, 'text': _ok, 'parse_mode': 'HTML', 'reply_markup': _kb
+                    })
+                    continue
                 if pending == 'manage_proxies_edit' and text and not text.startswith('/'):
                     _db.clear_pending(user_id)
                     _txt = text.strip()
@@ -7063,11 +7244,44 @@ def main():
                     continue
 
                 if pending == 'add_channel_parser' and text and not text.startswith('/'):
+                    import re as _rc
+                    s = text.strip()
+                    nc = None
+                    if s and ' ' not in s and not any(ord(c) > 127 for c in s):
+                        m1 = _rc.match(r'^(?:https?://)?(?:t\.me|telegram\.me)/(\+[A-Za-z0-9_-]+|joinchat/[A-Za-z0-9_-]+)/?$', s, _rc.I)
+                        m2 = _rc.match(r'^(?:https?://)?(?:t\.me|telegram\.me)/([A-Za-z0-9_]{4,})/?$', s, _rc.I)
+                        m3 = _rc.match(r'^@?([A-Za-z0-9_]{4,})$', s)
+                        nc = ('https://t.me/' + m1.group(1)) if m1 else (('@' + m2.group(1)) if m2 else (('@' + m3.group(1)) if m3 else None))
+                    if not nc:
+                        send_message(cfg['BOT_TOKEN'], chat_id, '❌ Отправь <code>@username</code> или <code>https://t.me/+invite</code>', parse_mode='HTML')
+                        continue
                     _db.clear_pending(user_id)
-                    channels_file = "/etc/UDPCustom/donor_channels.txt"
-                    with open(channels_file, 'a') as f:
-                        f.write(text.strip() + "\n")
-                    send_message(cfg['BOT_TOKEN'], chat_id, f"✅ Канал <code>{text.strip()}</code> успешно добавлен в список!", parse_mode='HTML')
+                    cf = '/etc/UDPCustom/donor_channels.txt'
+                    chs = [l.strip() for l in open(cf, encoding='utf-8') if l.strip()] if os.path.exists(cf) else []
+                    if nc not in chs:
+                        chs.append(nc)
+                        open(cf, 'w', encoding='utf-8').write(chr(10).join(chs) + chr(10))
+                    kb = {'inline_keyboard': [[{'text': '📋 К списку каналов', 'callback_data': 'adm_list_channels'}]]}
+                    tg_request(cfg['BOT_TOKEN'], 'sendMessage', {'chat_id': chat_id, 'text': f'✅ Канал <code>{nc}</code> сохранён!', 'parse_mode': 'HTML', 'reply_markup': kb})
+                    continue
+
+                if pending == 'add_recipient_parser' and text and not text.startswith('/'):
+                    new_id = text.strip()
+                    if not new_id.lstrip('-').isdigit():
+                        send_message(cfg['BOT_TOKEN'], chat_id, "❌ Отправь корректный числовой Telegram ID (только цифры, например: <code>123456789</code>).", parse_mode='HTML')
+                        continue
+                    _db.clear_pending(user_id)
+                    rec_file = "/etc/UDPCustom/parser_recipients.txt"
+                    existing = []
+                    if os.path.exists(rec_file):
+                        with open(rec_file, 'r') as f:
+                            existing = [l.strip() for l in f if l.strip()]
+                    if new_id not in existing:
+                        existing.append(new_id)
+                        with open(rec_file, 'w') as f:
+                            f.write('\n'.join(existing) + '\n')
+                    _kb_rec = {'inline_keyboard': [[{'text': '👥 К списку получателей', 'callback_data': 'adm_list_recipients'}], [{'text': '🕷 В меню парсера', 'callback_data': 'adm_parser'}]]}
+                    tg_request(cfg['BOT_TOKEN'], 'sendMessage', {'chat_id': chat_id, 'text': f"✅ Получатель <code>{new_id}</code> добавлен! Всего получателей: <b>{len(existing)}</b>", 'parse_mode': 'HTML', 'reply_markup': _kb_rec})
                     continue
 
                 if pending and pending.startswith('crypto_amount:') and text and not text.startswith('/'):
@@ -7170,7 +7384,20 @@ def main():
                 # Обработка ответа на ForceReply
                 if user_id in PENDING_ACTIONS and msg.get('reply_to_message'):
                     action = PENDING_ACTIONS.pop(user_id)
-                    if action == 'addchannel':
+                    if action == 'set_sponsor_folder':
+                        val = "" if text.strip() == "-" else text.strip()
+                        try:
+                            import sqlite3 as _sqf
+                            _c = _sqf.connect("/opt/happ-vpn/subscriptions.db", timeout=15.0)
+                            _c.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+                            _c.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('sponsor_folder_url', ?)", (val,))
+                            _c.commit()
+                            _c.close()
+                            send_message(cfg['BOT_TOKEN'], chat_id, f"✅ <b>Ссылка на папку обновлена:</b>\n<code>{val or 'отключена'}</code>", parse_mode='HTML')
+                        except Exception as _ef:
+                            send_message(cfg['BOT_TOKEN'], chat_id, f"❌ Ошибка сохранения: {_ef}")
+                        continue
+                    elif action == 'addchannel':
                         _do_addchannel(cfg['BOT_TOKEN'], chat_id, text)
                     elif action == 'addchannel_new':
                         _do_addchannel_new(cfg['BOT_TOKEN'], chat_id, text)

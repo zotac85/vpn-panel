@@ -249,17 +249,27 @@ def handle_message(cfg, msg, token, admin_id):
         save_faq_block(cfg, chat_id, _idx, text)
         return
 
-    # === Проверка: админ отвечает в тикет? ===
-    if str(user_id) == str(admin_id) and user_id in PENDING_TICKET_REPLY and text and not text.startswith('/'):
+    # === Проверка: админ отвечает в тикет (текст или медиа)? ===
+    _has_media = any(k in msg for k in ('photo', 'document', 'video', 'voice', 'audio'))
+    _cap = (msg.get('caption') or '').strip()
+    if str(user_id) == str(admin_id) and user_id in PENDING_TICKET_REPLY and ((text and not text.startswith('/')) or _has_media):
         _tid = PENDING_TICKET_REPLY.get(user_id)
         _tk = sdb.get_ticket(_tid)
         if _tk:
             _client_id = _tk["user_id"]
-            sdb.add_message(_tid, user_id, _client_id, text, is_admin=1)
-            try:
-                send(token, _client_id, text)
-            except Exception:
-                pass
+            if _has_media:
+                _log_txt = ('🖼 [Фото]' + (f' {_cap}' if _cap else '')) if 'photo' in msg else ('📎 [Файл]' + (f' {_cap}' if _cap else ''))
+                sdb.add_message(_tid, user_id, _client_id, _log_txt, is_admin=1)
+                try:
+                    tg(token, 'copyMessage', {'chat_id': _client_id, 'from_chat_id': chat_id, 'message_id': msg['message_id']})
+                except Exception:
+                    pass
+            else:
+                sdb.add_message(_tid, user_id, _client_id, text, is_admin=1)
+                try:
+                    send(token, _client_id, text)
+                except Exception:
+                    pass
             _pmid = PENDING_REPLY_PROMPTS.pop(user_id, None)
             if _pmid:
                 try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': _pmid})
@@ -301,10 +311,15 @@ def handle_message(cfg, msg, token, admin_id):
                 tk = sdb.get_ticket(ticket_id)
                 if tk:
                     client_id = tk['user_id']
-                    # Отправляем клиенту
-                    send(token, client_id, text)
-                    # Логируем
-                    sdb.add_message(ticket_id, user_id, client_id, text, is_admin=1)
+                    # Отправляем клиенту (текст или медиа)
+                    if any(k in msg for k in ('photo', 'document', 'video', 'voice', 'audio')):
+                        _rcap = (msg.get('caption') or '').strip()
+                        _rlog = ('🖼 [Фото]' + (f' {_rcap}' if _rcap else '')) if 'photo' in msg else ('📎 [Файл]' + (f' {_rcap}' if _rcap else ''))
+                        tg(token, 'copyMessage', {'chat_id': client_id, 'from_chat_id': chat_id, 'message_id': msg['message_id']})
+                        sdb.add_message(ticket_id, user_id, client_id, _rlog, is_admin=1)
+                    else:
+                        send(token, client_id, text)
+                        sdb.add_message(ticket_id, user_id, client_id, text, is_admin=1)
                     try: tg(token, 'deleteMessage', {'chat_id': chat_id, 'message_id': msg['message_id']})
                     except Exception: pass
                     refresh_admin_ticket_card(cfg, ticket_id, move_to_bottom=False)
